@@ -13,6 +13,8 @@ interface AuthModalProps {
   onClose: () => void
   onSuccess: () => void | Promise<void>
   returnTo?: string
+  /** Which tab to open on. A first-time booker has no account to sign in to. */
+  initialMode?: EmailMode
 }
 
 interface SupabaseLikeError {
@@ -92,9 +94,15 @@ function getModalRedirectPath(returnTo?: string) {
   return '/login'
 }
 
-export default function AuthModal({ isOpen, onClose, onSuccess, returnTo }: AuthModalProps) {
+export default function AuthModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  returnTo,
+  initialMode = 'signIn',
+}: AuthModalProps) {
   const [supabase] = useState(() => createClient())
-  const [emailMode, setEmailMode] = useState<EmailMode>('signIn')
+  const [emailMode, setEmailMode] = useState<EmailMode>(initialMode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [hasAcceptedLegal, setHasAcceptedLegal] = useState(false)
@@ -182,7 +190,9 @@ export default function AuthModal({ isOpen, onClose, onSuccess, returnTo }: Auth
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <h2 className="text-xl font-bold text-gray-900">Sign in to continue</h2>
+          <h2 className="text-xl font-bold text-gray-900">
+            {emailMode === 'signUp' ? 'Create your account to continue' : 'Sign in to continue'}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -198,7 +208,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess, returnTo }: Auth
             <button
               type="button"
               onClick={() => setEmailMode('signIn')}
-              className={`rounded-md px-3 py-1 text-sm font-medium transition ${
+              className={`min-h-12 rounded-md px-4 py-2 text-sm font-medium transition ${
                 emailMode === 'signIn' ? 'bg-emerald-100 text-emerald-700' : 'text-gray-600 hover:text-gray-900'
               }`}
             >
@@ -207,13 +217,19 @@ export default function AuthModal({ isOpen, onClose, onSuccess, returnTo }: Auth
             <button
               type="button"
               onClick={() => setEmailMode('signUp')}
-              className={`rounded-md px-3 py-1 text-sm font-medium transition ${
+              className={`min-h-12 rounded-md px-4 py-2 text-sm font-medium transition ${
                 emailMode === 'signUp' ? 'bg-emerald-100 text-emerald-700' : 'text-gray-600 hover:text-gray-900'
               }`}
             >
               Create Account
             </button>
           </div>
+
+          {emailMode === 'signUp' && (
+            <p className="text-sm text-gray-600">
+              New here? It takes a minute. Already have an account? Choose Sign In.
+            </p>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>

@@ -156,10 +156,13 @@ export default function BookTutorPage() {
   useEffect(() => {
     if (typeof window === 'undefined' || !tutorId) return
 
-    const rawDraft = window.sessionStorage.getItem(getBookingDraftKey(tutorId))
-    if (!rawDraft) return
-
     try {
+      // localStorage, not sessionStorage: the account-confirmation email opens
+      // in a new tab, where a session-scoped draft would be gone and the family
+      // would face an empty form again.
+      const rawDraft = window.localStorage.getItem(getBookingDraftKey(tutorId))
+      if (!rawDraft) return
+
       const draft = JSON.parse(rawDraft) as Partial<BookingDraft>
 
       if (typeof draft.selectedSubject === 'string') setSelectedSubject(draft.selectedSubject)
@@ -202,7 +205,11 @@ export default function BookTutorPage() {
       timezone,
     }
 
-    window.sessionStorage.setItem(getBookingDraftKey(tutorId), JSON.stringify(draft))
+    try {
+      window.localStorage.setItem(getBookingDraftKey(tutorId), JSON.stringify(draft))
+    } catch (draftError) {
+      console.error('Failed to save booking draft', draftError)
+    }
   }, [bookingType, childrenCount, familyName, familyPhone, hoursPerMonth, lessonFormat, packageId, preferredDays, pricingModel, selectedSubject, specialRequests, timezone, tutorId])
 
   useEffect(() => {
@@ -261,6 +268,11 @@ export default function BookTutorPage() {
       return
     }
 
+    if (familyPhone.replace(/\D/g, '').length < 7) {
+      setError('Please enter a phone number the tutor can reach you on.')
+      return
+    }
+
     if (bookingType === 'monthly' && pricingModel === 'package' && !packageId) {
       setError('Please choose a monthly package.')
       return
@@ -268,7 +280,7 @@ export default function BookTutorPage() {
 
     if (!user || !familyId) {
       setError('')
-      setHelperMessage('Please sign in or create your family account to send this request. Your booking details are saved on this page.')
+      setHelperMessage('Create your family account, or sign in, to send this request. Your booking details are saved on this page.')
       openAuthModal(`/book/${tutorId}`)
       return
     }
@@ -307,8 +319,10 @@ export default function BookTutorPage() {
         throw new Error(payload.error || 'Could not send your booking request.')
       }
 
-      if (typeof window !== 'undefined') {
-        window.sessionStorage.removeItem(getBookingDraftKey(tutorId))
+      try {
+        window.localStorage.removeItem(getBookingDraftKey(tutorId))
+      } catch (draftError) {
+        console.error('Failed to clear booking draft', draftError)
       }
 
       trackFunnelEvent('booking_request_sent', {
@@ -409,7 +423,7 @@ export default function BookTutorPage() {
 
               {!isAuthLoading && !user && (
                 <div className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                  You can fill this booking request first. We will only ask you to sign in when you are ready to send it.
+                  Fill in your request first. We only ask you to create an account when you send it, and you pay nothing until the tutor accepts.
                 </div>
               )}
 
@@ -661,7 +675,7 @@ export default function BookTutorPage() {
 
                 <div>
                   <label htmlFor="family-phone" className="block text-sm font-medium text-gray-700 mb-1">
-                    Your phone
+                    Your phone or WhatsApp number
                   </label>
                   <input
                     id="family-phone"
@@ -670,7 +684,12 @@ export default function BookTutorPage() {
                     onChange={(event) => setFamilyPhone(event.target.value)}
                     className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                     placeholder="+220 XXX XXXX"
+                    autoComplete="tel"
+                    required
                   />
+                  <p className="mt-1 text-sm text-gray-500">
+                    The tutor uses this to arrange lesson times with you.
+                  </p>
                 </div>
 
                 <div>
@@ -721,7 +740,7 @@ export default function BookTutorPage() {
                   {isSubmitting
                     ? 'Sending request...'
                     : !user
-                      ? 'Continue to Sign In'
+                      ? 'Continue to Create Account'
                       : 'Send Booking Request'}
                 </button>
               </form>

@@ -57,6 +57,7 @@ export default function AuthProvider({ children }: AuthProviderProps) {
   const [isLoading, setIsLoading] = useState(true)
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false)
   const [authReturnTo, setAuthReturnTo] = useState<string | null>(null)
+  const [authInitialMode, setAuthInitialMode] = useState<'signIn' | 'signUp'>('signIn')
 
   const resolveRoleAndProfile = useCallback(
     async (userId: string): Promise<{ role: AuthRole; profile: AuthProfile }> => {
@@ -175,6 +176,9 @@ export default function AuthProvider({ children }: AuthProviderProps) {
     const safeReturnTo = getSafeReturnTo(returnTo)
     setAuthReturnTo(safeReturnTo)
     writeStoredReturnTo(safeReturnTo)
+    // Someone sending their first booking almost never has an account yet;
+    // reviewers and reporters already do.
+    setAuthInitialMode(safeReturnTo?.startsWith('/book/') ? 'signUp' : 'signIn')
     setIsAuthModalOpen(true)
   }, [])
 
@@ -213,6 +217,9 @@ export default function AuthProvider({ children }: AuthProviderProps) {
     <AuthContext.Provider value={value}>
       {children}
       <AuthModal
+        // Remount when the starting tab changes so the modal opens on it.
+        key={authInitialMode}
+        initialMode={authInitialMode}
         isOpen={isAuthModalOpen}
         onClose={closeAuthModal}
         onSuccess={handleAuthSuccess}

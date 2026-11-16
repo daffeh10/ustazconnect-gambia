@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { composeEmail, sendEmail } from '@/lib/email'
+import { composeEmail, getAdminNotificationEmail, sendEmail } from '@/lib/email'
 import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
 import { computeBookingCharge, computePackageBookingCharge, computeTrialBookingCharge } from '@/lib/pricing'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -63,6 +63,16 @@ export async function POST(request: Request) {
     if (lessonFormat === 'online' && !DIASPORA_QURAN_ENABLED) {
       return NextResponse.json(
         { error: 'Online lessons are not available yet.' },
+        { status: 400 }
+      )
+    }
+
+    // A tutor who cannot reach the family cannot arrange a lesson, and email
+    // alone is rarely read here.
+    const familyPhoneDigits = familyPhone.replace(/\D/g, '')
+    if (familyPhoneDigits.length < 7 || familyPhoneDigits.length > 15) {
+      return NextResponse.json(
+        { error: 'Please enter a phone number the tutor can reach you on.' },
         { status: 400 }
       )
     }
@@ -261,19 +271,44 @@ export async function POST(request: Request) {
 
     if (insert.error) throw insert.error
 
-    if (tutor.email) {
-      await sendEmail({
-        to: tutor.email,
-        subject: 'New booking request on TutorConnect Gambia',
+    const bookingLabel = bookingType === 'trial' ? 'trial' : 'monthly'
+    // sendEmail reports failure instead of throwing, so neither message can
+    // undo a booking that is already saved.
+    await Promise.all([
+      tutor.email
+        ? sendEmail({
+            to: tutor.email,
+            subject: 'New booking request on TutorConnect Gambia',
+            text: composeEmail([
+              `Hi ${tutor.name || 'Tutor'},`,
+              '',
+              `${familyName} sent you a ${bookingLabel} booking request for ${selectedSubject}.`,
+              `Amount: GMD ${charge.grandTotal.toLocaleString()}`,
+              'Please sign in to your tutor dashboard to accept or decline it.',
+            ]),
+          })
+        : Promise.resolve(),
+      // The tutor may not read email for days. Tell the team at once so someone
+      // can phone the tutor while the family is still waiting.
+      sendEmail({
+        to: getAdminNotificationEmail(),
+        subject: `New booking request: ${selectedSubject} with ${tutor.name || 'a tutor'}`,
         text: composeEmail([
-          `Hi ${tutor.name || 'Tutor'},`,
+          'A family has just sent a booking request.',
           '',
-          `${familyName} sent you a ${bookingType === 'trial' ? 'trial' : 'monthly'} booking request for ${selectedSubject}.`,
+          `Family: ${familyName}`,
+          `Family phone: ${familyPhone}`,
+          `Tutor: ${tutor.name || 'Unknown'}${tutor.email ? ` (${tutor.email})` : ' (no email on file)'}`,
+          `Type: ${bookingLabel}`,
+          `Subject: ${selectedSubject}`,
           `Amount: GMD ${charge.grandTotal.toLocaleString()}`,
-          'Please sign in to your tutor dashboard to accept or decline it.',
+          ...(preferredDays.length > 0 ? [`Preferred days: ${preferredDays.join(', ')}`] : []),
+          ...(specialRequests ? [`Notes: ${specialRequests}`] : []),
+          '',
+          'The tutor has been emailed. If they have not answered by tomorrow, call them.',
         ]),
-      })
-    }
+      }),
+    ])
 
     return NextResponse.json({ ok: true, bookingId: insert.data.id })
   } catch (error) {
