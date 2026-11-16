@@ -27,6 +27,7 @@ import type { DocumentType } from '@/app/components/DocumentUpload'
 import LessonCard, { Lesson } from '@/app/components/LessonCard'
 import QuranVerificationPanel from '@/app/components/QuranVerificationPanel'
 import TutorPackageManager from '@/app/components/TutorPackageManager'
+import ProfileCompletenessCard from '@/app/components/ProfileCompletenessCard'
 import {
   AGE_GROUP_OPTIONS,
   EDUCATION_OPTIONS,
@@ -1002,6 +1003,15 @@ export default function DashboardPage() {
                 : 'Adding a profile photo and a review document is not required, but it helps us review you faster and helps families choose you.'}{' '}
               We aim to respond within 5 working days. Questions: {TUTOR_REVIEW_CONTACT_EMAIL}
             </div>
+          )}
+          {profileId && (
+            <ProfileCompletenessCard
+              tutorId={profileId}
+              profilePhotoUrl={profilePhotoUrl}
+              bio={bio}
+              availableDays={availableDays}
+              areasCovered={areasCovered}
+            />
           )}
           {shouldShowVerificationChecklist && profileId && (
             <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-4 text-sm text-sky-900">

@@ -34,7 +34,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/register/tutor" className="transition hover:text-white">
+                <Link href="/register" className="transition hover:text-white">
                   Become a Tutor
                 </Link>
               </li>

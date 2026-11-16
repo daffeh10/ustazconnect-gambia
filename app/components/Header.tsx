@@ -107,7 +107,7 @@ export default function Header() {
                   Sign In
                 </Link>
                 <Link
-                  href="/register/tutor"
+                  href="/register"
                   className="rounded-lg bg-emerald-600 px-6 py-3 font-medium text-white transition-colors hover:bg-emerald-700"
                 >
                   Become a Tutor
@@ -199,7 +199,7 @@ export default function Header() {
                   Sign In
                 </Link>
                 <Link
-                  href="/register/tutor"
+                  href="/register"
                   className="block min-h-12 rounded-lg bg-emerald-600 px-4 py-3 text-center text-white transition hover:bg-emerald-700"
                   onClick={() => setIsMenuOpen(false)}
                 >

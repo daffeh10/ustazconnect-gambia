@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { queueTrialPayout } from '@/lib/trials'
 import { recoverPendingPayments } from '@/lib/payment-reconciliation'
 import { sendPaymentReminderEmail } from '@/lib/payment-reminders'
+import { sendProfileNudges } from '@/lib/profile-nudges'
 
 interface ReminderLesson {
   id: string
@@ -426,6 +427,8 @@ export async function GET(request: Request) {
     }
 
     const paymentRecovery = await recoverPendingPayments(supabase)
+    // Last, and best-effort: it must never hold up anything that moves money.
+    const profileNudgesSent = await sendProfileNudges(supabase, now)
     return NextResponse.json({
       ok: true,
       paymentRecovery,
@@ -434,6 +437,7 @@ export async function GET(request: Request) {
       pendingNudgesSent,
       pendingBookingsExpired,
       paymentRemindersSent,
+      profileNudgesSent,
     })
   } catch (error) {
     console.error('scheduled maintenance failed', error)
