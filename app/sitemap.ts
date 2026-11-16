@@ -1,9 +1,12 @@
 import type { MetadataRoute } from 'next'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { ALL_LOCATIONS, ALL_SUBJECTS } from '@/lib/constants'
 import { toSeoSlug } from '@/lib/seo-slugs'
-import { isTutorPubliclyVisible } from '@/lib/tutor-review'
+import { loadPublicTutorsCached } from '@/lib/public-tutors'
+import { tutorServesLocation, tutorTeachesSubject } from '@/lib/tutor-listing'
 import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
+
+// Regenerated hourly, so a tutor approved today is listed without a redeploy.
+export const revalidate = 3600
 
 function getBaseUrl() {
   return (process.env.NEXT_PUBLIC_SITE_URL || 'https://tutorconnectgambia.com').replace(/\/$/, '')
@@ -43,66 +46,46 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     },
     {
-      // Arabic tutor registration, for Quran teachers who do not read English.
       url: `${baseUrl}/register/tutor`,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
     {
+      // Arabic tutor registration, for Quran teachers who do not read English.
       url: `${baseUrl}/register/tutor/ar`,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
-    {
-      url: `${baseUrl}/login`,
-      changeFrequency: 'monthly',
-      priority: 0.6,
-    },
   ]
+  const tutors = await loadPublicTutorsCached()
+  if (tutors === null) return staticRoutes
+
   const prioritySubjects = ALL_SUBJECTS.filter((subject) =>
     ['Quran', 'Math', 'English', 'WASSCE', 'Physics', 'Arabic'].some((term) =>
       subject.toLowerCase().includes(term.toLowerCase())
     )
   )
+  // Only subject-and-area pages that have a tutor to show. The empty ones are
+  // marked noindex, and listing them here would contradict that.
   const seoRoutes: MetadataRoute.Sitemap = ALL_LOCATIONS.slice(0, 30).flatMap((location) =>
-    prioritySubjects.map((subject) => ({
-      url: `${baseUrl}/tutors/${toSeoSlug(location)}/${toSeoSlug(subject)}`,
-      changeFrequency: 'monthly' as const,
-      priority: 0.65,
-    }))
+    prioritySubjects
+      .filter((subject) =>
+        tutors.some(
+          (tutor) => tutorTeachesSubject(tutor, subject) && tutorServesLocation(tutor, location)
+        )
+      )
+      .map((subject) => ({
+        url: `${baseUrl}/tutors/${toSeoSlug(location)}/${toSeoSlug(subject)}`,
+        changeFrequency: 'weekly' as const,
+        priority: 0.65,
+      }))
   )
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const tutorRoutes: MetadataRoute.Sitemap = tutors.map((tutor) => ({
+    url: `${baseUrl}/tutor/${tutor.id}`,
+    changeFrequency: 'weekly',
+    priority: 0.8,
+  }))
 
-  // Keep deploys from failing if admin-only env vars are missing in a new environment.
-  if (!supabaseUrl || !serviceRoleKey) {
-    return [...staticRoutes, ...seoRoutes]
-  }
-
-  try {
-    const supabase = createAdminClient()
-    const { data: tutors } = await supabase
-      .from('tutor_profiles')
-      .select('id,verification_status,created_at')
-      .eq('is_approved', true)
-      .eq('is_test_account', false)
-
-    const tutorRoutes: MetadataRoute.Sitemap = (tutors ?? [])
-      .filter((tutor) =>
-        isTutorPubliclyVisible({
-          verificationStatus: tutor.verification_status,
-          createdAt: tutor.created_at,
-        })
-      )
-      .map((tutor) => ({
-        url: `${baseUrl}/tutor/${tutor.id}`,
-        changeFrequency: 'weekly',
-        priority: 0.8,
-      }))
-
-    return [...staticRoutes, ...seoRoutes, ...tutorRoutes]
-  } catch {
-    return [...staticRoutes, ...seoRoutes]
-  }
+  return [...staticRoutes, ...seoRoutes, ...tutorRoutes]
 }

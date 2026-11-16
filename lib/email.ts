@@ -24,6 +24,11 @@ function getEmailFromAddress() {
   return process.env.RESEND_FROM_EMAIL || DEFAULT_FROM
 }
 
+/** Where operational alerts go: new booking requests and "find me a tutor" leads. */
+export function getAdminNotificationEmail() {
+  return process.env.ADMIN_NOTIFICATION_EMAIL?.trim() || DEFAULT_REPLY_TO
+}
+
 function getResendApiKey() {
   return process.env.RESEND_API_KEY || ''
 }

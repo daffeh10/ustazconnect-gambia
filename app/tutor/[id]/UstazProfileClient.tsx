@@ -17,39 +17,11 @@ import { formatPublicTutorName, isTutorPubliclyVisible } from '@/lib/tutor-revie
 import { trackFunnelEvent } from '@/lib/funnel'
 import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
 import { formatTutorGenderLabel } from '@/lib/tutor-profile'
+import { computeBookingCharge, computeTrialBookingCharge } from '@/lib/pricing'
+import type { PublicTutor, PublicTutorReview } from '@/lib/tutor-listing'
 
-interface UstazProfile {
-  id: string
-  name: string
-  location: string
-  subjects: string[]
-  experience_years: number
-  hourly_rate: number
-  bio: string | null
-  available_days: string[] | null
-  available_times?: string[] | null
-  profile_photo_url: string | null
-  offers_online?: boolean | null
-  languages?: string[] | null
-  areas_covered?: string[] | null
-  age_groups?: string[] | null
-  education?: string | null
-  verification_status?: string | null
-  is_test_account?: boolean | null
-  average_rating?: number | string | null
-  created_at: string
-  gender?: string | null
-}
-
-interface ReviewRow {
-  id: string
-  family_name: string
-  rating: number
-  comment: string | null
-  would_recommend: boolean
-  tutor_response: string | null
-  created_at: string
-}
+type UstazProfile = PublicTutor
+type ReviewRow = PublicTutorReview
 
 const RECENT_VIEWED_KEY = 'rv_tutors'
 const LEGACY_PUBLIC_TUTOR_PROFILE_SELECT =
@@ -61,20 +33,30 @@ const GENDER_PUBLIC_TUTOR_PROFILE_SELECT =
 const PUBLIC_TUTOR_PROFILE_SELECT =
   `${GENDER_PUBLIC_TUTOR_PROFILE_SELECT},is_test_account`
 
+const EXAMPLE_HOURS_PER_MONTH = 8
+
 export default function UstazProfileClient({
   id,
+  initialTutor,
+  initialReviews,
+  lowestPackagePrice,
   defaultLessonFormat,
 }: {
   id: string
+  // Rendered on the server so search engines and link previews see the profile.
+  // Null only when the server lookup failed; the browser then fetches it itself.
+  initialTutor: PublicTutor | null
+  initialReviews: PublicTutorReview[]
+  lowestPackagePrice: number | null
   defaultLessonFormat: 'in_person' | 'online'
 }) {
   const router = useRouter()
   const [supabase] = useState(() => createClient())
-  const [ustaz, setUstaz] = useState<UstazProfile | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [ustaz, setUstaz] = useState<UstazProfile | null>(initialTutor)
+  const [isLoading, setIsLoading] = useState(!initialTutor)
   const [error, setError] = useState('')
-  const [reviews, setReviews] = useState<ReviewRow[]>([])
-  const [isReviewsLoading, setIsReviewsLoading] = useState(true)
+  const [reviews, setReviews] = useState<ReviewRow[]>(initialReviews)
+  const [isReviewsLoading, setIsReviewsLoading] = useState(!initialTutor)
   const [reviewsError, setReviewsError] = useState('')
 
   const loadReviews = useCallback(async () => {
@@ -100,6 +82,9 @@ export default function UstazProfileClient({
   }, [id, supabase])
 
   useEffect(() => {
+    // The server already sent the profile and its reviews.
+    if (initialTutor) return
+
     async function fetchUstaz() {
       try {
         const primaryResult = await supabase
@@ -107,7 +92,7 @@ export default function UstazProfileClient({
           .select(PUBLIC_TUTOR_PROFILE_SELECT)
           .eq('id', id)
           .single()
-        let data = (primaryResult.data ?? null) as UstazProfile | null
+        let data = (primaryResult.data ?? null) as unknown as UstazProfile | null
         let error = primaryResult.error
 
         if (error) {
@@ -117,7 +102,7 @@ export default function UstazProfileClient({
             .eq('id', id)
             .single()
 
-          data = (genderResult.data ?? null) as UstazProfile | null
+          data = (genderResult.data ?? null) as unknown as UstazProfile | null
           error = genderResult.error
         }
 
@@ -128,7 +113,7 @@ export default function UstazProfileClient({
             .eq('id', id)
             .single()
 
-          data = (fallbackResult.data ?? null) as UstazProfile | null
+          data = (fallbackResult.data ?? null) as unknown as UstazProfile | null
           error = fallbackResult.error
         }
 
@@ -139,7 +124,7 @@ export default function UstazProfileClient({
             .eq('id', id)
             .single()
 
-          data = (legacyResult.data ?? null) as UstazProfile | null
+          data = (legacyResult.data ?? null) as unknown as UstazProfile | null
           error = legacyResult.error
         }
 
@@ -165,15 +150,23 @@ export default function UstazProfileClient({
 
     void fetchUstaz()
     void loadReviews()
-  }, [id, loadReviews, supabase])
+  }, [id, initialTutor, loadReviews, supabase])
 
   useEffect(() => {
     if (!id || typeof window === 'undefined') return
 
-    const currentIds = JSON.parse(window.localStorage.getItem(RECENT_VIEWED_KEY) || '[]')
-    const normalizedIds = Array.isArray(currentIds) ? currentIds.filter((item) => typeof item === 'string') : []
-    const nextIds = [id, ...normalizedIds.filter((storedId) => storedId !== id)].slice(0, 5)
-    window.localStorage.setItem(RECENT_VIEWED_KEY, JSON.stringify(nextIds))
+    // Storage throws in some private-browsing modes and on corrupt values; the
+    // "recently viewed" list is a convenience and must never break the profile.
+    try {
+      const currentIds: unknown = JSON.parse(window.localStorage.getItem(RECENT_VIEWED_KEY) || '[]')
+      const normalizedIds = Array.isArray(currentIds)
+        ? currentIds.filter((item): item is string => typeof item === 'string')
+        : []
+      const nextIds = [id, ...normalizedIds.filter((storedId) => storedId !== id)].slice(0, 5)
+      window.localStorage.setItem(RECENT_VIEWED_KEY, JSON.stringify(nextIds))
+    } catch (storageError) {
+      console.error('Could not update recently viewed tutors', storageError)
+    }
     trackFunnelEvent('tutor_profile_viewed', { tutor_id: id })
   }, [id])
 
@@ -241,9 +234,21 @@ export default function UstazProfileClient({
   const profileMeta = [ustaz.location, genderLabel].filter(
     (value): value is string => Boolean(value)
   )
+  const firstName = publicTutorName.split(' ')[0] || 'this tutor'
+  const experienceYears = ustaz.experience_years ?? 0
+  const hourlyRate = ustaz.hourly_rate ?? 0
+  const languages = ustaz.languages ?? []
+  const areasCovered = ustaz.areas_covered ?? []
+  const ageGroups = ustaz.age_groups ?? []
+  // Display estimates only. The server recomputes every charge at checkout.
+  const exampleMonthlyTotal = computeBookingCharge({
+    hourlyRate,
+    hoursPerMonth: EXAMPLE_HOURS_PER_MONTH,
+  }).grandTotal
+  const introSessionTotal = computeTrialBookingCharge().grandTotal
 
   return (
-    <div className="flex min-h-screen min-w-0 flex-col bg-gray-50">
+    <div className="flex min-h-screen min-w-0 flex-col bg-gray-50 pb-20 md:pb-0">
       <Header />
 
       <main className="mx-auto w-full min-w-0 max-w-4xl flex-1 px-4 py-8">
@@ -293,14 +298,14 @@ export default function UstazProfileClient({
               <div className="bg-gray-50 rounded-lg p-4 text-center">
                 <p className="text-gray-500 text-sm">Experience</p>
                 <p className="text-xl font-semibold text-gray-900">
-                  {ustaz.experience_years >= 20
+                  {experienceYears >= 20
                     ? '20+ years'
-                    : `${ustaz.experience_years} ${ustaz.experience_years === 1 ? 'year' : 'years'}`}
+                    : `${experienceYears} ${experienceYears === 1 ? 'year' : 'years'}`}
                 </p>
               </div>
               <div className="bg-gray-50 rounded-lg p-4 text-center">
                 <p className="text-gray-500 text-sm">Hourly Rate</p>
-                <p className="text-xl font-semibold text-gray-900">GMD {ustaz.hourly_rate.toLocaleString()}</p>
+                <p className="text-xl font-semibold text-gray-900">GMD {hourlyRate.toLocaleString()}</p>
               </div>
               <div className="bg-gray-50 rounded-lg p-4 text-center">
                 <p className="text-gray-500 text-sm">Subjects</p>
@@ -309,6 +314,42 @@ export default function UstazProfileClient({
                 </p>
               </div>
             </div>
+
+            <section
+              aria-labelledby="booking-heading"
+              className="mb-8 rounded-xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5"
+            >
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <h2 id="booking-heading" className="text-lg font-semibold text-gray-900">
+                    Lessons with {firstName}
+                  </h2>
+                  <ul className="mt-2 space-y-1 text-sm text-gray-700">
+                    {hourlyRate > 0 && (
+                      <li>
+                        {EXAMPLE_HOURS_PER_MONTH} hours a month: about GMD{' '}
+                        {exampleMonthlyTotal.toLocaleString()}, service fee included
+                      </li>
+                    )}
+                    {lowestPackagePrice !== null && (
+                      <li>Monthly packages from GMD {lowestPackagePrice.toLocaleString()}</li>
+                    )}
+                    <li>
+                      Not sure yet? A 45-minute intro session is GMD{' '}
+                      {introSessionTotal.toLocaleString()}
+                    </li>
+                    <li>You pay only after {firstName} accepts your request</li>
+                  </ul>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleBookLesson}
+                  className="hidden min-h-12 shrink-0 items-center justify-center rounded-lg bg-emerald-600 px-6 py-3 font-semibold text-white transition hover:bg-emerald-700 md:inline-flex"
+                >
+                  Book Lessons
+                </button>
+              </div>
+            </section>
 
             {/* Subjects */}
             <div className="mb-8">
@@ -325,61 +366,52 @@ export default function UstazProfileClient({
               </div>
             </div>
 
-            <div className="mb-8 grid gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-gray-200 p-4">
-                <h2 className="text-lg font-semibold text-gray-900 mb-3">Languages</h2>
-                {ustaz.languages && ustaz.languages.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {ustaz.languages.map((language) => (
-                      <span key={language} className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full">
-                        {language}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-gray-500">This tutor has not added languages yet.</p>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-gray-200 p-4">
+            {/* "Other" is a form fallback, not information a parent can use. */}
+            {ustaz.education?.trim() && ustaz.education.trim() !== 'Other' && (
+              <div className="mb-8">
                 <h2 className="text-lg font-semibold text-gray-900 mb-3">Education</h2>
-                {ustaz.education ? (
-                  <p className="text-gray-700">{ustaz.education}</p>
-                ) : (
-                  <p className="text-gray-500">This tutor has not added education details yet.</p>
-                )}
+                <p className="text-gray-700">{ustaz.education}</p>
               </div>
-            </div>
+            )}
 
-            <div className="mb-8">
-              <h2 className="text-lg font-semibold text-gray-900 mb-3">Areas Covered</h2>
-              {ustaz.areas_covered && ustaz.areas_covered.length > 0 ? (
+            {languages.length > 0 && (
+              <div className="mb-8">
+                <h2 className="text-lg font-semibold text-gray-900 mb-3">Languages</h2>
                 <div className="flex flex-wrap gap-2">
-                  {ustaz.areas_covered.map((area) => (
-                    <span key={area} className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full">
-                      {area}
+                  {languages.map((item) => (
+                    <span key={item} className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full">
+                      {item}
                     </span>
                   ))}
                 </div>
-              ) : (
-                <p className="text-gray-500">This tutor has not added travel areas yet.</p>
-              )}
-            </div>
+              </div>
+            )}
 
-            <div className="mb-8">
-              <h2 className="text-lg font-semibold text-gray-900 mb-3">Age Groups</h2>
-              {ustaz.age_groups && ustaz.age_groups.length > 0 ? (
+            {areasCovered.length > 0 && (
+              <div className="mb-8">
+                <h2 className="text-lg font-semibold text-gray-900 mb-3">Areas Covered</h2>
                 <div className="flex flex-wrap gap-2">
-                  {ustaz.age_groups.map((ageGroup) => (
-                    <span key={ageGroup} className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full">
-                      {ageGroup}
+                  {areasCovered.map((item) => (
+                    <span key={item} className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full">
+                      {item}
                     </span>
                   ))}
                 </div>
-              ) : (
-                <p className="text-gray-500">This tutor has not added age groups yet.</p>
-              )}
-            </div>
+              </div>
+            )}
+
+            {ageGroups.length > 0 && (
+              <div className="mb-8">
+                <h2 className="text-lg font-semibold text-gray-900 mb-3">Age Groups</h2>
+                <div className="flex flex-wrap gap-2">
+                  {ageGroups.map((item) => (
+                    <span key={item} className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full">
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Available Days */}
             {ustaz.available_days && ustaz.available_days.length > 0 && (
@@ -441,9 +473,9 @@ export default function UstazProfileClient({
 
               <div className="mt-4 space-y-4">
                 {isReviewsLoading ? (
-                  <div className="flex items-center gap-3 text-gray-600">
-                    <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                    <p>Loading reviews...</p>
+                  <div className="space-y-3" aria-label="Loading reviews">
+                    <div className="h-20 animate-pulse rounded-lg bg-gray-100" />
+                    <div className="h-20 animate-pulse rounded-lg bg-gray-100" />
                   </div>
                 ) : reviewsError ? (
                   <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
@@ -479,9 +511,9 @@ export default function UstazProfileClient({
               <button
                 type="button"
                 onClick={handleBookLesson}
-                className="block w-full text-center bg-emerald-600 text-white py-3 rounded-lg font-medium hover:bg-emerald-700 transition"
+                className="block min-h-12 w-full rounded-lg bg-emerald-600 py-3 text-center font-semibold text-white transition hover:bg-emerald-700"
               >
-                View Booking Options
+                Book Lessons with {firstName}
               </button>
             </div>
 
@@ -491,6 +523,25 @@ export default function UstazProfileClient({
       </main>
 
       <Footer />
+
+      {/* Phones: the booking button stays in reach however far a parent scrolls. */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white px-4 py-3 shadow-lg md:hidden">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-semibold text-gray-900">GMD {hourlyRate.toLocaleString()}/hour</p>
+            <p className="truncate text-xs text-gray-500">
+              Intro session GMD {introSessionTotal.toLocaleString()}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleBookLesson}
+            className="min-h-12 shrink-0 rounded-lg bg-emerald-600 px-6 py-3 font-semibold text-white transition hover:bg-emerald-700"
+          >
+            Book Lessons
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

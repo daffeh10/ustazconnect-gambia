@@ -5,12 +5,8 @@ import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { matchesLocationSearch } from '@/lib/location-search'
 import { matchesSubjectSearch } from '@/lib/subject-search'
-import {
-  formatPublicTutorName,
-  isTutorPubliclyVisible,
-  normalizeTutorVerificationStatus,
-} from '@/lib/tutor-review'
-import { buildWhatsappLink } from '@/lib/whatsapp'
+import { formatPublicTutorName, isTutorPubliclyVisible } from '@/lib/tutor-review'
+import { comparePublicTutors, type PublicTutor } from '@/lib/tutor-listing'
 import Link from 'next/link'
 import Header from '@/app/components/Header'
 import Footer from '@/app/components/Footer'
@@ -19,7 +15,8 @@ import StarRating from '@/app/components/StarRating'
 import Avatar from '@/app/components/Avatar'
 import SearchableLocationInput from '@/app/components/SearchableLocationInput'
 import SearchableSubjectInput from '@/app/components/SearchableSubjectInput'
-import { DIASPORA_QURAN_ENABLED, TUTOR_SEARCH_HELP_ENABLED } from '@/lib/features'
+import TutorRequestForm from '@/app/components/TutorRequestForm'
+import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
 import {
   normalizeTutorSubject,
   normalizeTutorSubjects,
@@ -30,25 +27,7 @@ import {
   type TutorGender,
 } from '@/lib/tutor-profile'
 
-interface UstazProfile {
-  id: string
-  name: string
-  location: string
-  subjects: string[]
-  experience_years: number
-  hourly_rate: number
-  bio: string | null
-  available_days: string[] | null
-  profile_photo_url: string | null
-  offers_online?: boolean | null
-  languages?: string[] | null
-  verification_status?: string | null
-  average_rating?: number | string | null
-  review_count?: number | null
-  created_at: string
-  gender?: string | null
-  is_test_account?: boolean | null
-}
+type UstazProfile = PublicTutor
 
 const RECENT_VIEWED_KEY = 'rv_tutors'
 const supabase = createClient()
@@ -59,8 +38,14 @@ const ENHANCED_PUBLIC_TUTOR_SELECT =
 const GENDER_PUBLIC_TUTOR_SELECT = `${ENHANCED_PUBLIC_TUTOR_SELECT},gender`
 const PUBLIC_TUTOR_SELECT = `${GENDER_PUBLIC_TUTOR_SELECT},is_test_account`
 
+interface FindUstazClientProps {
+  // Rendered on the server so search engines see the listing. Null only when
+  // the server lookup failed; the browser then fetches the list itself.
+  initialTutors: PublicTutor[] | null
+}
+
 // ─── Inner component (reads URL search params) ────────────────────────────────
-function FindUstazInner() {
+function FindUstazInner({ initialTutors }: FindUstazClientProps) {
   const searchParams = useSearchParams()
 
   // If the homepage passed a location in the URL (e.g. ?location=Bakau),
@@ -78,8 +63,8 @@ function FindUstazInner() {
       ? parsedInitialMaxRate
       : 500
 
-  const [ustazs, setUstazs] = useState<UstazProfile[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const [ustazs, setUstazs] = useState<UstazProfile[]>(initialTutors ?? [])
+  const [isLoading, setIsLoading] = useState(initialTutors === null)
   const [error, setError] = useState('')
 
   const [locationFilter, setLocationFilter] = useState(initialLocation)
@@ -91,6 +76,8 @@ function FindUstazInner() {
 
   // ── Step 1: fetch ALL tutors from Supabase once ───────────────────────────
   useEffect(() => {
+    if (initialTutors !== null) return
+
     async function fetchUstazs() {
       try {
         const primaryResult = await supabase
@@ -98,7 +85,7 @@ function FindUstazInner() {
           .select(PUBLIC_TUTOR_SELECT)
           .eq('is_test_account', false)
           .order('created_at', { ascending: false })
-        let data = (primaryResult.data ?? null) as UstazProfile[] | null
+        let data = (primaryResult.data ?? null) as unknown as UstazProfile[] | null
         let error = primaryResult.error
 
         if (error) {
@@ -107,7 +94,7 @@ function FindUstazInner() {
             .select(GENDER_PUBLIC_TUTOR_SELECT)
             .order('created_at', { ascending: false })
 
-          data = (genderResult.data ?? null) as UstazProfile[] | null
+          data = (genderResult.data ?? null) as unknown as UstazProfile[] | null
           error = genderResult.error
         }
 
@@ -117,7 +104,7 @@ function FindUstazInner() {
             .select(ENHANCED_PUBLIC_TUTOR_SELECT)
             .order('created_at', { ascending: false })
 
-          data = (fallbackResult.data ?? null) as UstazProfile[] | null
+          data = (fallbackResult.data ?? null) as unknown as UstazProfile[] | null
           error = fallbackResult.error
         }
 
@@ -127,13 +114,13 @@ function FindUstazInner() {
             .select(LEGACY_PUBLIC_TUTOR_SELECT)
             .order('created_at', { ascending: false })
 
-          data = (legacyResult.data ?? null) as UstazProfile[] | null
+          data = (legacyResult.data ?? null) as unknown as UstazProfile[] | null
           error = legacyResult.error
         }
 
         if (error) throw error
 
-        const tutors = ((data || []) as UstazProfile[]).filter((tutor) =>
+        const tutors = ((data || []) as unknown as UstazProfile[]).filter((tutor) =>
           isTutorPubliclyVisible({
             isTestAccount: tutor.is_test_account,
             verificationStatus: tutor.verification_status,
@@ -190,8 +177,8 @@ function FindUstazInner() {
       }
     }
 
-    fetchUstazs()
-  }, [])
+    void fetchUstazs()
+  }, [initialTutors])
 
   useEffect(() => {
     const params = new URLSearchParams()
@@ -209,8 +196,18 @@ function FindUstazInner() {
     async function loadRecentTutors() {
       if (typeof window === 'undefined') return
 
-      const storedIds = JSON.parse(window.localStorage.getItem(RECENT_VIEWED_KEY) || '[]')
-      if (!Array.isArray(storedIds) || storedIds.length === 0) {
+      // Storage throws in some private-browsing modes and on corrupt values.
+      let storedIds: string[] = []
+      try {
+        const parsedIds: unknown = JSON.parse(window.localStorage.getItem(RECENT_VIEWED_KEY) || '[]')
+        if (Array.isArray(parsedIds)) {
+          storedIds = parsedIds.filter((item): item is string => typeof item === 'string')
+        }
+      } catch (storageError) {
+        console.error('Could not read recently viewed tutors', storageError)
+      }
+
+      if (storedIds.length === 0) {
         setRecentTutors([])
         return
       }
@@ -221,7 +218,7 @@ function FindUstazInner() {
           .select(PUBLIC_TUTOR_SELECT)
           .eq('is_test_account', false)
           .in('id', storedIds)
-        let data = (primaryResult.data ?? null) as UstazProfile[] | null
+        let data = (primaryResult.data ?? null) as unknown as UstazProfile[] | null
         let error = primaryResult.error
 
         if (error) {
@@ -230,7 +227,7 @@ function FindUstazInner() {
             .select(ENHANCED_PUBLIC_TUTOR_SELECT)
             .in('id', storedIds)
 
-          data = (fallbackResult.data ?? null) as UstazProfile[] | null
+          data = (fallbackResult.data ?? null) as unknown as UstazProfile[] | null
           error = fallbackResult.error
         }
 
@@ -240,13 +237,13 @@ function FindUstazInner() {
             .select(LEGACY_PUBLIC_TUTOR_SELECT)
             .in('id', storedIds)
 
-          data = (legacyResult.data ?? null) as UstazProfile[] | null
+          data = (legacyResult.data ?? null) as unknown as UstazProfile[] | null
           error = legacyResult.error
         }
 
         if (error) throw error
 
-        const tutors = ((data || []) as UstazProfile[]).filter((tutor) =>
+        const tutors = ((data || []) as unknown as UstazProfile[]).filter((tutor) =>
           isTutorPubliclyVisible({
             isTestAccount: tutor.is_test_account,
             verificationStatus: tutor.verification_status,
@@ -271,7 +268,10 @@ function FindUstazInner() {
   // React re-renders automatically whenever ustazs, locationFilter, or
   // subjectFilter changes, so this always stays up to date.
   const filteredUstazs = ustazs.filter((tutor) => {
-    const locationMatch = matchesLocationSearch(tutor.location, locationFilter)
+    // A tutor based elsewhere still counts if they travel to the searched area.
+    const locationMatch =
+      matchesLocationSearch(tutor.location, locationFilter) ||
+      (tutor.areas_covered || []).some((area) => matchesLocationSearch(area, locationFilter))
 
     const subjectMatch = matchesSubjectSearch(tutor.subjects, subjectFilter)
 
@@ -292,37 +292,14 @@ function FindUstazInner() {
         ? 1
         : 0
     const exactLocationScore = (tutor: UstazProfile) =>
-      normalizedLocation && tutor.location.toLowerCase() === normalizedLocation ? 1 : 0
-    const verificationScore = (tutor: UstazProfile) => {
-      const status = normalizeTutorVerificationStatus(tutor.verification_status)
-      if (status === 'qualification_verified') return 3
-      if (status === 'profile_reviewed') return 2
-      return 1
-    }
-    const profileScore = (tutor: UstazProfile) =>
-      Number(Boolean(tutor.profile_photo_url)) +
-      Number(Boolean(tutor.bio?.trim())) +
-      Number((tutor.languages || []).length > 0)
+      normalizedLocation && (tutor.location || '').toLowerCase() === normalizedLocation ? 1 : 0
 
     return (
       exactSubjectScore(secondTutor) - exactSubjectScore(firstTutor) ||
       exactLocationScore(secondTutor) - exactLocationScore(firstTutor) ||
-      verificationScore(secondTutor) - verificationScore(firstTutor) ||
-      (secondTutor.review_count || 0) - (firstTutor.review_count || 0) ||
-      profileScore(secondTutor) - profileScore(firstTutor)
+      comparePublicTutors(firstTutor, secondTutor)
     )
   })
-
-  const supportMessage = [
-    'Hello TutorConnect, I need help finding a tutor.',
-    subjectFilter.trim() ? `Subject: ${subjectFilter.trim()}.` : '',
-    locationFilter.trim() ? `Area: ${locationFilter.trim()}.` : '',
-    genderFilter ? `Tutor gender: ${genderFilter}.` : '',
-  ].filter(Boolean).join(' ')
-  const supportWhatsappLink = buildWhatsappLink(
-    process.env.NEXT_PUBLIC_TUTORCONNECT_WHATSAPP,
-    supportMessage
-  )
 
   function parseAverageRating(value: number | string | null | undefined) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : 0
@@ -520,12 +497,12 @@ function FindUstazInner() {
 
         {/* ── No results ── */}
         {!isLoading && !error && filteredUstazs.length === 0 && (
-          <div className="rounded-lg border border-gray-200 bg-white p-8 text-center shadow-sm">
-            <p className="text-gray-600 mb-4">
-              We do not have a tutor matching all these filters yet. Try removing a
-              filter, or search a nearby area — new tutors join every week.
-            </p>
-            <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <div className="mx-auto max-w-2xl space-y-4">
+            <div className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+              <p className="text-gray-700">
+                No tutor matches all of these filters yet. Remove a filter or try a
+                nearby area, or leave your number below and we will look for one.
+              </p>
               <button
                 onClick={() => {
                   setLocationFilter('')
@@ -534,29 +511,18 @@ function FindUstazInner() {
                   setMaxRate(500)
                   setOnlineOnly(false)
                 }}
-                className="inline-flex min-h-12 items-center rounded-lg border border-gray-300 bg-white px-5 py-3 font-semibold text-gray-800 hover:bg-gray-50"
+                className="mt-4 inline-flex min-h-12 items-center rounded-lg border border-gray-300 bg-white px-5 py-3 font-semibold text-gray-800 hover:bg-gray-50"
               >
                 Clear Filters
               </button>
-              {TUTOR_SEARCH_HELP_ENABLED &&
-                (supportWhatsappLink ? (
-                  <a
-                    href={supportWhatsappLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-h-12 items-center rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white hover:bg-emerald-700"
-                  >
-                    Ask TutorConnect on WhatsApp
-                  </a>
-                ) : (
-                  <a
-                    href={`mailto:tutorconnectgambia@gmail.com?subject=${encodeURIComponent('Help finding a tutor')}&body=${encodeURIComponent(supportMessage)}`}
-                    className="inline-flex min-h-12 items-center rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white hover:bg-emerald-700"
-                  >
-                    Ask TutorConnect for Help
-                  </a>
-                ))}
             </div>
+            <TutorRequestForm
+              // Remount when the search changes so the form picks up the new terms.
+              key={`${subjectFilter}|${locationFilter}`}
+              defaultSubject={subjectFilter.trim()}
+              defaultLocation={locationFilter.trim()}
+              source="/find-tutor (no results)"
+            />
           </div>
         )}
 
@@ -642,15 +608,15 @@ function FindUstazInner() {
                   })()}
                   <p>
                     <span className="font-medium">Experience:</span>{' '}
-                    {ustaz.experience_years >= 20
+                    {(ustaz.experience_years ?? 0) >= 20
                       ? '20+ years'
-                      : `${ustaz.experience_years} ${
+                      : `${ustaz.experience_years ?? 0} ${
                           ustaz.experience_years === 1 ? 'year' : 'years'
                         }`}
                   </p>
                   <p>
                     <span className="font-medium">Rate:</span>{' '}
-                    GMD {ustaz.hourly_rate}/hr
+                    GMD {(ustaz.hourly_rate || 0).toLocaleString()}/hour
                   </p>
                   {ustaz.languages && ustaz.languages.length > 0 && (
                     <p>
@@ -679,6 +645,6 @@ function FindUstazInner() {
   )
 }
 
-export default function FindUstazClient() {
-  return <FindUstazInner />
+export default function FindUstazClient({ initialTutors }: FindUstazClientProps) {
+  return <FindUstazInner initialTutors={initialTutors} />
 }

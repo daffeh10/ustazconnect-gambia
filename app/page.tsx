@@ -1,18 +1,14 @@
 import Link from 'next/link'
 import Header from './components/Header'
 import Footer from './components/Footer'
-import Avatar from './components/Avatar'
 import MarketplaceSearch from './components/MarketplaceSearch'
-import VerificationBadge from './components/VerificationBadge'
+import TutorCard from './components/TutorCard'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { formatPublicTutorName } from '@/lib/tutor-review'
-import { normalizeTutorSubjects } from '@/lib/tutor-subjects'
 import {
   compareHomepageTutors,
   HOMEPAGE_TUTOR_COUNT,
   HOMEPAGE_TUTOR_POOL_SIZE,
 } from '@/lib/tutor-ranking'
-import { formatTutorGenderLabel } from '@/lib/tutor-profile'
 
 export const dynamic = 'force-dynamic'
 
@@ -118,20 +114,6 @@ async function loadHomepageTutors(): Promise<TutorWithReviews[]> {
   }
 }
 
-function formatRate(rate: number | null) {
-  return rate ? `GMD ${rate.toLocaleString()}/hour` : 'See profile for rate'
-}
-
-function formatReviews(tutor: TutorWithReviews): string | null {
-  if (tutor.reviewCount === 0 || tutor.reviewAverage === null) {
-    return null
-  }
-
-  return `${tutor.reviewAverage.toFixed(1)} from ${tutor.reviewCount} ${
-    tutor.reviewCount === 1 ? 'review' : 'reviews'
-  }`
-}
-
 export default async function Home() {
   const tutors = await loadHomepageTutors()
 
@@ -155,10 +137,10 @@ export default async function Home() {
             </p>
             <MarketplaceSearch />
             <Link
-              href="/register/tutor"
+              href="/register"
               className="mt-5 inline-flex min-h-12 items-center font-semibold text-emerald-700 hover:text-emerald-800"
             >
-              Want to teach? Create a tutor account
+              Want to teach? See how it works for tutors
             </Link>
           </div>
         </section>
@@ -181,56 +163,16 @@ export default async function Home() {
 
           {tutors.length > 0 ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {tutors.map((tutor) => {
-                const publicName = formatPublicTutorName(tutor.name)
-                const displaySubjects = normalizeTutorSubjects(tutor.subjects)
-                const reviewSummary = formatReviews(tutor)
-                const genderLabel = formatTutorGenderLabel(tutor.gender)
-
-                return (
-                  <article
-                    key={tutor.id}
-                    className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Avatar
-                        name={publicName}
-                        photoUrl={tutor.profile_photo_url}
-                        size="md"
-                      />
-                      <div className="min-w-0">
-                        <h3 className="truncate font-semibold text-gray-950">{publicName}</h3>
-                        <p className="truncate text-sm text-gray-500">
-                          {tutor.location || 'Location being updated'}
-                        </p>
-                        {genderLabel && (
-                          <p className="text-sm font-medium text-gray-600">{genderLabel}</p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-4">
-                      <VerificationBadge status={tutor.verification_status} />
-                    </div>
-                    <p className="mt-4 line-clamp-2 min-h-10 text-sm text-gray-600">
-                      {displaySubjects.slice(0, 3).join(', ') || 'Subjects being updated'}
-                    </p>
-                    <div className="mt-4 space-y-1 text-sm">
-                      <p className="font-semibold text-gray-950">
-                        {formatRate(tutor.hourly_rate)}
-                      </p>
-                      {reviewSummary && (
-                        <p className="text-gray-500">{reviewSummary}</p>
-                      )}
-                    </div>
-                    <Link
-                      href={`/tutor/${tutor.id}`}
-                      className="mt-5 flex min-h-12 items-center justify-center rounded-lg bg-emerald-600 px-4 py-3 font-semibold text-white hover:bg-emerald-700"
-                    >
-                      View Profile
-                    </Link>
-                  </article>
-                )
-              })}
+              {tutors.map((tutor) => (
+                <TutorCard
+                  key={tutor.id}
+                  tutor={{
+                    ...tutor,
+                    review_count: tutor.reviewCount,
+                    average_rating: tutor.reviewAverage,
+                  }}
+                />
+              ))}
             </div>
           ) : (
             <div className="border-y border-gray-200 py-8 text-gray-600">
@@ -250,16 +192,24 @@ export default async function Home() {
           <div className="mx-auto max-w-4xl px-4 py-12 text-center text-white md:py-14">
             <h2 className="text-2xl font-bold">Teach through TutorConnect Gambia</h2>
             <p className="mx-auto mt-4 max-w-2xl text-emerald-50">
-              Create your profile, choose what and where you teach, set your price,
-              and submit your information for review. Families can then find you and
-              send booking requests through the platform.
+              Set your own price, choose where you teach, and keep 95% of every
+              lesson. Families pay before lessons begin, so you never chase a fee.
+              Joining is free.
             </p>
-            <Link
-              href="/register/tutor"
-              className="mt-7 inline-flex min-h-12 items-center justify-center rounded-lg bg-white px-6 py-3 font-semibold text-emerald-800 hover:bg-emerald-50"
-            >
-              Create Tutor Account
-            </Link>
+            <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Link
+                href="/register/tutor"
+                className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-white px-6 py-3 font-semibold text-emerald-800 hover:bg-emerald-50 sm:w-auto"
+              >
+                Create Tutor Account
+              </Link>
+              <Link
+                href="/register"
+                className="inline-flex min-h-12 w-full items-center justify-center rounded-lg border border-emerald-200 px-6 py-3 font-semibold text-white hover:bg-emerald-600 sm:w-auto"
+              >
+                How Teaching Works
+              </Link>
+            </div>
           </div>
         </section>
       </main>
