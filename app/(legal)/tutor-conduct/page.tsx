@@ -1,4 +1,12 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
+
+export const metadata: Metadata = {
+  title: 'Tutor Code of Conduct | TutorConnect Gambia',
+  description:
+    'The standards every tutor on TutorConnect Gambia agrees to, covering safety, punctuality, payments and conduct with children.',
+  alternates: { canonical: '/tutor-conduct' },
+}
 
 export default function TutorConductPage() {
   return (

@@ -1,19 +1,13 @@
 import type { MetadataRoute } from 'next'
-import { ALL_LOCATIONS, ALL_SUBJECTS } from '@/lib/constants'
-import { toSeoSlug } from '@/lib/seo-slugs'
 import { loadPublicTutorsCached } from '@/lib/public-tutors'
-import { tutorServesLocation, tutorTeachesSubject } from '@/lib/tutor-listing'
 import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
+import { getLandingPagesWithTutors, getSiteUrl } from '@/lib/seo'
 
 // Regenerated hourly, so a tutor approved today is listed without a redeploy.
 export const revalidate = 3600
 
-function getBaseUrl() {
-  return (process.env.NEXT_PUBLIC_SITE_URL || 'https://tutorconnectgambia.com').replace(/\/$/, '')
-}
-
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = getBaseUrl()
+  const baseUrl = getSiteUrl()
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
@@ -56,30 +50,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'monthly',
       priority: 0.7,
     },
+    ...['/terms', '/privacy', '/refund-policy', '/tutor-conduct'].map((path) => ({
+      url: `${baseUrl}${path}`,
+      changeFrequency: 'yearly' as const,
+      priority: 0.3,
+    })),
   ]
   const tutors = await loadPublicTutorsCached()
   if (tutors === null) return staticRoutes
 
-  const prioritySubjects = ALL_SUBJECTS.filter((subject) =>
-    ['Quran', 'Math', 'English', 'WASSCE', 'Physics', 'Arabic'].some((term) =>
-      subject.toLowerCase().includes(term.toLowerCase())
-    )
-  )
   // Only subject-and-area pages that have a tutor to show. The empty ones are
   // marked noindex, and listing them here would contradict that.
-  const seoRoutes: MetadataRoute.Sitemap = ALL_LOCATIONS.slice(0, 30).flatMap((location) =>
-    prioritySubjects
-      .filter((subject) =>
-        tutors.some(
-          (tutor) => tutorTeachesSubject(tutor, subject) && tutorServesLocation(tutor, location)
-        )
-      )
-      .map((subject) => ({
-        url: `${baseUrl}/tutors/${toSeoSlug(location)}/${toSeoSlug(subject)}`,
-        changeFrequency: 'weekly' as const,
-        priority: 0.65,
-      }))
-  )
+  const seoRoutes: MetadataRoute.Sitemap = getLandingPagesWithTutors(tutors).map((page) => ({
+    url: `${baseUrl}${page.href}`,
+    changeFrequency: 'weekly' as const,
+    priority: 0.65,
+  }))
 
   const tutorRoutes: MetadataRoute.Sitemap = tutors.map((tutor) => ({
     url: `${baseUrl}/tutor/${tutor.id}`,

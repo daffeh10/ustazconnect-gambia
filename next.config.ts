@@ -28,6 +28,10 @@ const nextConfig: NextConfig = {
       { source: '/find-ustaz', destination: '/find-tutor', permanent: true },
       { source: '/ustaz/:id', destination: '/tutor/:id', permanent: true },
       { source: '/register-ustaz', destination: '/register/tutor', permanent: true },
+      // The diaspora Quran page is switched off (DIASPORA_QURAN_ENABLED in
+      // lib/features.ts) and Google had already found it, so it returned 404s.
+      // Delete this line when the flag is turned back on, or the page stays hidden.
+      { source: '/online-quran', destination: '/find-tutor', permanent: true },
     ]
   },
   images: {

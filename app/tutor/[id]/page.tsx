@@ -2,7 +2,10 @@ import type { Metadata } from 'next'
 import { cache } from 'react'
 import { notFound } from 'next/navigation'
 import UstazProfileClient from './UstazProfileClient'
+import JsonLd from '@/app/components/JsonLd'
 import { loadPublicTutorProfile } from '@/lib/public-tutors'
+import { absoluteUrl, breadcrumbJsonLd, type JsonLdObject } from '@/lib/seo'
+import type { PublicTutor } from '@/lib/tutor-listing'
 import { formatPublicTutorName } from '@/lib/tutor-review'
 import { normalizeTutorSubjects } from '@/lib/tutor-subjects'
 import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
@@ -10,6 +13,42 @@ import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
 // cache() dedupes this across generateMetadata and the page render, which Next
 // runs as two passes over the same request.
 const loadProfile = cache(loadPublicTutorProfile)
+
+/** Tells search engines this page is one tutor's profile, and where it sits. */
+function tutorJsonLd(tutor: PublicTutor): JsonLdObject[] {
+  const name = formatPublicTutorName(tutor.name)
+  const path = `/tutor/${tutor.id}`
+  const subjects = normalizeTutorSubjects(tutor.subjects)
+
+  return [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      url: absoluteUrl(path),
+      mainEntity: {
+        '@type': 'Person',
+        name,
+        jobTitle: subjects.length > 0 ? `${subjects[0]} tutor` : 'Tutor',
+        ...(subjects.length > 0 ? { knowsAbout: subjects } : {}),
+        ...(tutor.profile_photo_url ? { image: tutor.profile_photo_url } : {}),
+        ...(tutor.location
+          ? {
+              address: {
+                '@type': 'PostalAddress',
+                addressLocality: tutor.location,
+                addressCountry: 'GM',
+              },
+            }
+          : {}),
+      },
+    },
+    breadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: 'Find a Tutor', path: '/find-tutor' },
+      { name },
+    ]),
+  ]
+}
 
 export async function generateMetadata({
   params,
@@ -76,16 +115,19 @@ export default async function UstazProfilePage({
   }
 
   return (
-    <UstazProfileClient
-      id={id}
-      initialTutor={tutor}
-      initialReviews={reviews}
-      lowestPackagePrice={lowestPackagePrice}
-      defaultLessonFormat={
-        DIASPORA_QURAN_ENABLED && query.lessonFormat === 'online'
-          ? 'online'
-          : 'in_person'
-      }
-    />
+    <>
+      {tutor && <JsonLd data={tutorJsonLd(tutor)} />}
+      <UstazProfileClient
+        id={id}
+        initialTutor={tutor}
+        initialReviews={reviews}
+        lowestPackagePrice={lowestPackagePrice}
+        defaultLessonFormat={
+          DIASPORA_QURAN_ENABLED && query.lessonFormat === 'online'
+            ? 'online'
+            : 'in_person'
+        }
+      />
+    </>
   )
 }

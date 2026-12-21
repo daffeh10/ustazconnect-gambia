@@ -3,10 +3,19 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import Header from '@/app/components/Header'
 import Footer from '@/app/components/Footer'
+import JsonLd from '@/app/components/JsonLd'
 import TutorCard from '@/app/components/TutorCard'
 import TutorRequestForm from '@/app/components/TutorRequestForm'
 import { ALL_LOCATIONS, ALL_SUBJECTS } from '@/lib/constants'
 import { loadPublicTutorsCached } from '@/lib/public-tutors'
+import {
+  breadcrumbJsonLd,
+  getLandingPagesWithTutors,
+  landingPagePath,
+  SEO_PRIORITY_LOCATIONS,
+  SEO_PRIORITY_SUBJECTS,
+  type LandingPageLink,
+} from '@/lib/seo'
 import { findBySeoSlug, toSeoSlug } from '@/lib/seo-slugs'
 import {
   comparePublicTutors,
@@ -23,6 +32,7 @@ import {
 export const revalidate = 3600
 
 const OTHER_AREA_TUTOR_LIMIT = 4
+const RELATED_LINK_LIMIT = 12
 
 interface SeoTutorPageProps {
   params: Promise<{
@@ -61,11 +71,19 @@ interface PageMatches {
   /** Null when the listing could not be loaded, as opposed to being empty. */
   local: PublicTutor[] | null
   elsewhere: PublicTutor[]
+  /** Other pages with tutors: the same subject elsewhere, and other subjects here. */
+  sameSubjectPages: LandingPageLink[]
+  sameAreaPages: LandingPageLink[]
 }
 
 async function loadMatches(location: string, subject: string): Promise<PageMatches> {
   const tutors = await loadPublicTutorsCached()
-  if (tutors === null) return { local: null, elsewhere: [] }
+  if (tutors === null) {
+    return { local: null, elsewhere: [], sameSubjectPages: [], sameAreaPages: [] }
+  }
+
+  const currentPath = landingPagePath(location, subject)
+  const otherPages = getLandingPagesWithTutors(tutors).filter((page) => page.href !== currentPath)
 
   const teachingSubject = tutors
     .filter((tutor) => tutorTeachesSubject(tutor, subject))
@@ -76,19 +94,17 @@ async function loadMatches(location: string, subject: string): Promise<PageMatch
     elsewhere: teachingSubject
       .filter((tutor) => !tutorServesLocation(tutor, location))
       .slice(0, OTHER_AREA_TUTOR_LIMIT),
+    sameSubjectPages: otherPages
+      .filter((page) => page.subject === subject)
+      .sort((a, b) => b.tutorCount - a.tutorCount || a.location.localeCompare(b.location))
+      .slice(0, RELATED_LINK_LIMIT),
+    sameAreaPages: otherPages.filter((page) => page.location === location),
   }
 }
 
 export async function generateStaticParams() {
-  const prioritySubjects = ALL_SUBJECTS.filter((subject) =>
-    ['Quran', 'Math', 'English', 'WASSCE', 'Physics', 'Arabic'].some((term) =>
-      subject.toLowerCase().includes(term.toLowerCase())
-    )
-  )
-  const priorityLocations = ALL_LOCATIONS.slice(0, 30)
-
-  return priorityLocations.flatMap((location) =>
-    prioritySubjects.map((subject) => ({
+  return SEO_PRIORITY_LOCATIONS.flatMap((location) =>
+    SEO_PRIORITY_SUBJECTS.map((subject) => ({
       locationSlug: toSeoSlug(location),
       subjectSlug: toSeoSlug(subject),
     }))
@@ -108,7 +124,7 @@ export async function generateMetadata({ params }: SeoTutorPageProps): Promise<M
 
   const { local } = await loadMatches(location, subject)
   const title = `${subject} Tutor in ${location} | TutorConnect Gambia`
-  const canonical = `/tutors/${toSeoSlug(location)}/${toSeoSlug(subject)}`
+  const canonical = landingPagePath(location, subject)
 
   if (local !== null && local.length === 0) {
     return {
@@ -139,15 +155,44 @@ export default async function SeoTutorPage({ params }: SeoTutorPageProps) {
 
   if (!location || !subject) notFound()
 
-  const { local, elsewhere } = await loadMatches(location, subject)
+  const { local, elsewhere, sameSubjectPages, sameAreaPages } = await loadMatches(
+    location,
+    subject
+  )
   const searchHref = `/find-tutor?location=${encodeURIComponent(location)}&subject=${encodeURIComponent(subject)}`
   const subjectOnlyHref = `/find-tutor?subject=${encodeURIComponent(subject)}`
   const localTutors = local ?? []
 
   return (
     <div className="min-h-screen bg-gray-50">
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: 'Home', path: '/' },
+          { name: 'Find a Tutor', path: '/find-tutor' },
+          { name: `${subject} tutors in ${location}` },
+        ])}
+      />
       <Header />
       <main className="mx-auto max-w-6xl px-4 py-10 md:py-12">
+        <nav aria-label="Breadcrumb" className="mb-4 text-sm text-gray-500">
+          <ol className="flex flex-wrap items-center gap-x-2">
+            <li>
+              <Link href="/" className="hover:text-emerald-700">
+                Home
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link href="/find-tutor" className="hover:text-emerald-700">
+                Find a Tutor
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" className="text-gray-700">
+              {subject} in {location}
+            </li>
+          </ol>
+        </nav>
         <h1 className="text-3xl font-bold text-gray-900">
           {subject} tutor in {location}
         </h1>
@@ -221,6 +266,49 @@ export default async function SeoTutorPage({ params }: SeoTutorPageProps) {
             >
               View all {subject} tutors
             </Link>
+          </section>
+        )}
+
+        {(sameSubjectPages.length > 0 || sameAreaPages.length > 0) && (
+          <section className="mt-12 grid gap-8 border-t border-gray-200 pt-10 md:grid-cols-2">
+            {sameSubjectPages.length > 0 && (
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">
+                  {subject} tutors in other areas
+                </h2>
+                <ul className="mt-2 flex flex-wrap gap-x-4">
+                  {sameSubjectPages.map((page) => (
+                    <li key={page.href}>
+                      <Link
+                        href={page.href}
+                        className="inline-flex min-h-12 items-center text-emerald-700 hover:text-emerald-800 hover:underline"
+                      >
+                        {page.location}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {sameAreaPages.length > 0 && (
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">
+                  Other subjects in {location}
+                </h2>
+                <ul className="mt-2 flex flex-wrap gap-x-4">
+                  {sameAreaPages.map((page) => (
+                    <li key={page.href}>
+                      <Link
+                        href={page.href}
+                        className="inline-flex min-h-12 items-center text-emerald-700 hover:text-emerald-800 hover:underline"
+                      >
+                        {page.subject}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         )}
       </main>

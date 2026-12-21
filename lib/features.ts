@@ -1,4 +1,5 @@
 // Keep deferred products reversible without removing their implementation or data.
+// Turning this on also needs the /online-quran redirect removed from next.config.ts.
 export const DIASPORA_QURAN_ENABLED = false
 
 // The 90-day Basic grace period is paused while we build tutor supply. The

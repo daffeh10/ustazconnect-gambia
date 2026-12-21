@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: 'How TutorConnect Works | TutorConnect Gambia',
   description:
     'See how to compare tutors, send a booking request, and choose an intro session, hourly lessons, or a monthly package.',
+  alternates: { canonical: '/how-it-works' },
 }
 
 const BOOKING_STEPS = [

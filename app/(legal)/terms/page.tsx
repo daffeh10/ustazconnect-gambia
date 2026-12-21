@@ -1,4 +1,12 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
+
+export const metadata: Metadata = {
+  title: 'Terms of Service | TutorConnect Gambia',
+  description:
+    'The terms for families and tutors using TutorConnect Gambia, including fees, bookings, payments and account rules.',
+  alternates: { canonical: '/terms' },
+}
 
 export default function TermsPage() {
   return (

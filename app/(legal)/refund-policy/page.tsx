@@ -1,4 +1,12 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
+
+export const metadata: Metadata = {
+  title: 'Refund Policy | TutorConnect Gambia',
+  description:
+    'When families can get a refund for lessons booked through TutorConnect Gambia, including tutor cancellations and the first-lesson guarantee.',
+  alternates: { canonical: '/refund-policy' },
+}
 
 export default function RefundPolicyPage() {
   return (

@@ -1,9 +1,16 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import {
   buildAuthEmailActionPath,
   getSafeAuthEmailToken,
   getSafeSupabaseConfirmationUrl,
 } from '@/lib/auth-email'
+
+// Reached only from an emailed link, so it stays out of search results.
+export const metadata: Metadata = {
+  title: 'Reset Your Password | TutorConnect Gambia',
+  robots: { index: false, follow: false },
+}
 
 export default function ResetPasswordEmailLandingPage({
   searchParams,
