@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { FormEvent, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { buildPublicUrl, getFriendlyPasswordResetError } from '@/lib/auth'
+import { CAPTCHA_WAIT_MESSAGE } from '@/lib/captcha'
+import CaptchaWidget, { useCaptcha } from '@/app/components/CaptchaWidget'
 
 export default function ForgotPasswordPage() {
   const supabase = createClient()
@@ -12,6 +14,7 @@ export default function ForgotPasswordPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [isSuccess, setIsSuccess] = useState(false)
   const [error, setError] = useState('')
+  const captcha = useCaptcha()
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -21,12 +24,18 @@ export default function ForgotPasswordPage() {
       return
     }
 
+    if (captcha.isWaiting) {
+      setError(CAPTCHA_WAIT_MESSAGE)
+      return
+    }
+
     setError('')
     setIsLoading(true)
 
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
         redirectTo: buildPublicUrl('/auth/callback?next=/update-password'),
+        captchaToken: captcha.takeToken(),
       })
 
       if (resetError) throw resetError
@@ -74,6 +83,8 @@ export default function ForgotPasswordPage() {
                   required
                 />
               </div>
+
+              <CaptchaWidget action="reset_password" {...captcha.widgetProps} />
 
               {error && (
                 <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">

@@ -4,6 +4,7 @@
 import { unstable_cache } from 'next/cache'
 import { createClient } from '@supabase/supabase-js'
 import { isTutorPubliclyVisible } from '@/lib/tutor-review'
+import type { PublicTutorRequest } from '@/lib/tutor-requests'
 import {
   PUBLIC_TUTOR_COLUMNS,
   type PublicTutor,
@@ -165,5 +166,27 @@ export async function loadPublicTutorProfile(id: string): Promise<PublicTutorPro
   } catch (error) {
     console.error('tutor profile lookup failed', error)
     return { tutor: null, reviews: [], lowestPackagePrice: null, lookupFailed: true }
+  }
+}
+
+/**
+ * Open requests on the public board, newest first. Read through the
+ * public_tutor_requests view with the anon key, so the database decides what a
+ * visitor may see. Null means the lookup failed, as opposed to an empty board.
+ */
+export async function loadPublicTutorRequests(): Promise<PublicTutorRequest[] | null> {
+  try {
+    const supabase = createPublicClient()
+    const { data, error } = await supabase
+      .from('public_tutor_requests')
+      .select('id,subject,location,public_note,published_at')
+      .order('published_at', { ascending: false })
+      .limit(100)
+
+    if (error) throw error
+    return (data ?? []) as PublicTutorRequest[]
+  } catch (error) {
+    console.error('public tutor requests failed to load', error)
+    return null
   }
 }

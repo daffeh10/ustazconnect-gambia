@@ -3,7 +3,11 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { matchesLocationSearch } from '@/lib/location-search'
+import {
+  getNearbyArea,
+  matchesLocationSearch,
+  servesAnyLocation,
+} from '@/lib/location-search'
 import { matchesSubjectSearch } from '@/lib/subject-search'
 import { formatPublicTutorName, isTutorPubliclyVisible } from '@/lib/tutor-review'
 import { comparePublicTutors, type PublicTutor } from '@/lib/tutor-listing'
@@ -15,6 +19,7 @@ import StarRating from '@/app/components/StarRating'
 import Avatar from '@/app/components/Avatar'
 import SearchableLocationInput from '@/app/components/SearchableLocationInput'
 import SearchableSubjectInput from '@/app/components/SearchableSubjectInput'
+import TutorCard from '@/app/components/TutorCard'
 import TutorRequestForm from '@/app/components/TutorRequestForm'
 import { DIASPORA_QURAN_ENABLED } from '@/lib/features'
 import {
@@ -30,6 +35,7 @@ import {
 type UstazProfile = PublicTutor
 
 const RECENT_VIEWED_KEY = 'rv_tutors'
+const NEARBY_TUTOR_LIMIT = 6
 const supabase = createClient()
 const LEGACY_PUBLIC_TUTOR_SELECT =
   'id,name,location,subjects,experience_years,hourly_rate,bio,available_days,profile_photo_url,offers_online,verification_status,average_rating,created_at'
@@ -267,21 +273,25 @@ function FindUstazInner({ initialTutors }: FindUstazClientProps) {
   // We compute filteredUstazs directly here — no separate useState needed.
   // React re-renders automatically whenever ustazs, locationFilter, or
   // subjectFilter changes, so this always stays up to date.
-  const filteredUstazs = ustazs.filter((tutor) => {
-    // A tutor based elsewhere still counts if they travel to the searched area.
-    const locationMatch =
-      matchesLocationSearch(tutor.location, locationFilter) ||
-      (tutor.areas_covered || []).some((area) => matchesLocationSearch(area, locationFilter))
+  // A tutor based elsewhere still counts if they travel to the searched area.
+  const matchesLocationFilter = (tutor: UstazProfile) =>
+    matchesLocationSearch(tutor.location, locationFilter) ||
+    (tutor.areas_covered || []).some((area) => matchesLocationSearch(area, locationFilter))
 
+  // Every filter except the area, so "nearby" can relax only that one.
+  const matchesOtherFilters = (tutor: UstazProfile) => {
     const subjectMatch = matchesSubjectSearch(tutor.subjects, subjectFilter)
-
     const rateMatch = maxRate >= 500 || (tutor.hourly_rate || 0) <= maxRate
     const onlineMatch = !onlineOnly || Boolean(tutor.offers_online)
     const genderMatch =
       !genderFilter || normalizeTutorGender(tutor.gender) === genderFilter
 
-    return locationMatch && subjectMatch && rateMatch && onlineMatch && genderMatch
-  }).sort((firstTutor, secondTutor) => {
+    return subjectMatch && rateMatch && onlineMatch && genderMatch
+  }
+
+  const filteredUstazs = ustazs.filter(
+    (tutor) => matchesLocationFilter(tutor) && matchesOtherFilters(tutor)
+  ).sort((firstTutor, secondTutor) => {
     const normalizedSubject = normalizeTutorSubject(subjectFilter).toLowerCase()
     const normalizedLocation = locationFilter.trim().toLowerCase()
     const exactSubjectScore = (tutor: UstazProfile) =>
@@ -300,6 +310,27 @@ function FindUstazInner({ initialTutors }: FindUstazClientProps) {
       comparePublicTutors(firstTutor, secondTutor)
     )
   })
+
+  // When nobody teaches in the exact area, offer tutors who match everything
+  // else: first the same region, then anywhere, because many tutors travel.
+  const searchedArea = locationFilter.trim()
+  const shouldSuggestNearby = filteredUstazs.length === 0 && searchedArea.length > 0
+  const nearbyArea = shouldSuggestNearby ? getNearbyArea(searchedArea) : null
+  const otherAreaTutors = shouldSuggestNearby
+    ? ustazs.filter(matchesOtherFilters).sort(comparePublicTutors)
+    : []
+  const sameRegionTutors = nearbyArea
+    ? otherAreaTutors.filter((tutor) => servesAnyLocation(tutor, nearbyArea.locations))
+    : []
+  const suggestedTutors = (sameRegionTutors.length > 0 ? sameRegionTutors : otherAreaTutors).slice(
+    0,
+    NEARBY_TUTOR_LIMIT
+  )
+  const subjectLabel = subjectFilter.trim() ? `${normalizeTutorSubject(subjectFilter.trim())} ` : ''
+  const suggestionHeading =
+    sameRegionTutors.length > 0 && nearbyArea
+      ? `${subjectLabel}tutors who teach in ${nearbyArea.region}`
+      : `${subjectLabel}tutors in other areas`
 
   function parseAverageRating(value: number | string | null | undefined) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : 0
@@ -500,8 +531,11 @@ function FindUstazInner({ initialTutors }: FindUstazClientProps) {
           <div className="mx-auto max-w-2xl space-y-4">
             <div className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
               <p className="text-gray-700">
-                No tutor matches all of these filters yet. Remove a filter or try a
-                nearby area, or leave your number below and we will look for one.
+                {suggestedTutors.length === 0
+                  ? 'No tutor matches all of these filters yet. Remove a filter or try a nearby area, or leave your number below and we will look for one.'
+                  : sameRegionTutors.length > 0 && nearbyArea
+                    ? `No tutor in ${searchedArea} matches yet, but the tutors below teach in ${nearbyArea.region}. Or leave your number and we will look for one in ${searchedArea}.`
+                    : `No tutor in ${searchedArea} matches yet. The tutors below teach in other areas, and some travel. Or leave your number and we will look for one in ${searchedArea}.`}
               </p>
               <button
                 onClick={() => {
@@ -516,6 +550,21 @@ function FindUstazInner({ initialTutors }: FindUstazClientProps) {
                 Clear Filters
               </button>
             </div>
+            {suggestedTutors.length > 0 && (
+              <section aria-labelledby="nearby-tutors-heading" className="pt-2">
+                <h2 id="nearby-tutors-heading" className="text-xl font-bold text-gray-900">
+                  {suggestionHeading}
+                </h2>
+                <p className="mt-1 text-sm text-gray-600">
+                  Open a profile to see every area the tutor travels to.
+                </p>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  {suggestedTutors.map((tutor) => (
+                    <TutorCard key={tutor.id} tutor={tutor} />
+                  ))}
+                </div>
+              </section>
+            )}
             <TutorRequestForm
               // Remount when the search changes so the form picks up the new terms.
               key={`${subjectFilter}|${locationFilter}`}

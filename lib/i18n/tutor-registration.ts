@@ -8,6 +8,8 @@
 // Arabic is Modern Standard Arabic. Gambian place names are transliterated into
 // Arabic script rather than translated.
 
+import { CAPTCHA_FAILED_MESSAGE, CAPTCHA_WAIT_MESSAGE } from '@/lib/captcha'
+
 export interface TutorRegistrationDictionary {
   locale: 'en' | 'ar'
   dir: 'ltr' | 'rtl'
@@ -105,6 +107,8 @@ export interface TutorRegistrationDictionary {
   errExperience: string
   errConsent: string
   errGeneric: string
+  errCaptchaWait: string
+  errCaptchaFailed: string
 
   successTitle: string
   successBody: string
@@ -226,6 +230,8 @@ export const EN_TUTOR_REGISTRATION: TutorRegistrationDictionary = {
   errExperience: 'Experience years must be a valid non-negative number.',
   errConsent: 'Please confirm your tutor profile details and agree to the platform terms.',
   errGeneric: 'We could not create your account. Please check your details and try again.',
+  errCaptchaWait: CAPTCHA_WAIT_MESSAGE,
+  errCaptchaFailed: CAPTCHA_FAILED_MESSAGE,
 
   successTitle: 'Check your email',
   successBody: 'We sent a confirmation link to your inbox. Please verify your email to continue.',
@@ -346,6 +352,8 @@ export const AR_TUTOR_REGISTRATION: TutorRegistrationDictionary = {
   errExperience: 'يجب أن تكون سنوات الخبرة رقمًا صحيحًا غير سالب.',
   errConsent: 'يرجى تأكيد صحة بيانات ملفك والموافقة على شروط المنصّة.',
   errGeneric: 'تعذّر إنشاء حسابك. يرجى التحقّق من بياناتك والمحاولة مرة أخرى.',
+  errCaptchaWait: 'لحظة من فضلك، نتحقّق من أنك شخص حقيقي. حاول مرة أخرى بعد ثوانٍ.',
+  errCaptchaFailed: 'لم ينجح التحقّق الأمني. يرجى المحاولة مرة أخرى، وإن تكرّر ذلك فأعد تحميل الصفحة.',
 
   successTitle: 'تحقّق من بريدك الإلكتروني',
   successBody: 'أرسلنا رابط التأكيد إلى بريدك الإلكتروني. يرجى تأكيد بريدك للمتابعة.',

@@ -7,6 +7,7 @@ import JsonLd from '@/app/components/JsonLd'
 import TutorCard from '@/app/components/TutorCard'
 import TutorRequestForm from '@/app/components/TutorRequestForm'
 import { ALL_LOCATIONS, ALL_SUBJECTS } from '@/lib/constants'
+import { getNearbyArea, servesAnyLocation } from '@/lib/location-search'
 import { loadPublicTutorsCached } from '@/lib/public-tutors'
 import {
   breadcrumbJsonLd,
@@ -82,6 +83,8 @@ async function loadMatches(location: string, subject: string): Promise<PageMatch
     return { local: null, elsewhere: [], sameSubjectPages: [], sameAreaPages: [] }
   }
 
+  const nearbyLocations = getNearbyArea(location)?.locations ?? []
+  const isNearby = (tutor: PublicTutor) => servesAnyLocation(tutor, nearbyLocations)
   const currentPath = landingPagePath(location, subject)
   const otherPages = getLandingPagesWithTutors(tutors).filter((page) => page.href !== currentPath)
 
@@ -93,6 +96,8 @@ async function loadMatches(location: string, subject: string): Promise<PageMatch
     local: teachingSubject.filter((tutor) => tutorServesLocation(tutor, location)),
     elsewhere: teachingSubject
       .filter((tutor) => !tutorServesLocation(tutor, location))
+      // Same region first: a Bakau family is better served from Serrekunda than Basse.
+      .sort((a, b) => Number(isNearby(b)) - Number(isNearby(a)))
       .slice(0, OTHER_AREA_TUTOR_LIMIT),
     sameSubjectPages: otherPages
       .filter((page) => page.subject === subject)

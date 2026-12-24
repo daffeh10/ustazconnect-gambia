@@ -35,6 +35,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         ]
       : []),
     {
+      // Open family requests: changes daily, and tutors search for work.
+      url: `${baseUrl}/requests`,
+      changeFrequency: 'daily',
+      priority: 0.7,
+    },
+    {
       url: `${baseUrl}/register`,
       changeFrequency: 'monthly',
       priority: 0.7,

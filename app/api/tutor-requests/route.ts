@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server'
+import { buildPublicUrl } from '@/lib/auth'
 import { composeEmail, getAdminNotificationEmail, sendEmail } from '@/lib/email'
+import { isTrustedOrigin } from '@/lib/request-origin'
+import { isCaptchaEnforced, verifyCaptchaToken } from '@/lib/captcha-server'
+import { CAPTCHA_FAILED_MESSAGE } from '@/lib/captcha'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 const DUPLICATE_WINDOW_MINUTES = 10
@@ -16,17 +20,6 @@ function singleLine(value: string) {
 
 function getString(value: unknown, maxLength: number) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
-}
-
-function isTrustedOrigin(request: Request) {
-  const origin = request.headers.get('origin')
-  if (!origin) return process.env.NODE_ENV !== 'production'
-
-  try {
-    return new URL(origin).host === new URL(request.url).host
-  } catch {
-    return false
-  }
 }
 
 function isMissingTableError(message: string) {
@@ -61,6 +54,15 @@ export async function POST(request: Request) {
     // A filled honeypot is a bot. Answer as if it worked so it does not retry.
     if (getString(fields.website, 200)) {
       return NextResponse.json({ ok: true })
+    }
+
+    if (isCaptchaEnforced()) {
+      const check = await verifyCaptchaToken(getString(fields.captchaToken, 2048), 'tutor_request')
+      // If Cloudflare itself cannot be reached, let the family through: the
+      // honeypot and the hourly limits below still stop a flood.
+      if (check === 'failed') {
+        return NextResponse.json({ error: CAPTCHA_FAILED_MESSAGE }, { status: 403 })
+      }
     }
 
     const phoneDigits = phone.replace(/\D/g, '')
@@ -141,7 +143,9 @@ export async function POST(request: Request) {
         ...(details ? [`Notes: ${details}`] : []),
         ...(source ? [`Sent from: ${source}`] : []),
         '',
-        'Call or message them while the need is fresh.',
+        'Call or message them while the need is fresh. To show it to tutors on the',
+        'public board, approve it here:',
+        buildPublicUrl('/admin/requests'),
       ]),
     })
 

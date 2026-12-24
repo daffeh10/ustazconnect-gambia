@@ -7,6 +7,8 @@ import { createClient } from '@/lib/supabase/client'
 import { getHourlyRateError } from '@/lib/pricing'
 import { ALL_LOCATIONS, ALL_SUBJECTS } from '@/lib/constants'
 import SearchableMultiSelect from '@/app/components/SearchableMultiSelect'
+import CaptchaWidget, { useCaptcha } from '@/app/components/CaptchaWidget'
+import { isCaptchaError } from '@/lib/captcha'
 import {
   arabicLabel,
   arabicRadiusLabel,
@@ -78,6 +80,7 @@ export default function TutorRegistrationForm({
   const [isResending, setIsResending] = useState(false)
   const [resendMessage, setResendMessage] = useState('')
   const [error, setError] = useState('')
+  const captcha = useCaptcha()
   const [isPhoneFieldUnlocked, setIsPhoneFieldUnlocked] = useState(false)
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1)
 
@@ -185,6 +188,11 @@ export default function TutorRegistrationForm({
       return
     }
 
+    if (captcha.isWaiting) {
+      setError(t.errCaptchaWait)
+      return
+    }
+
     const trimmedName = name.trim()
     const trimmedEmail = email.trim()
     const sanitizedPhone = sanitizeGambiaPhoneDigits(phone)
@@ -203,6 +211,7 @@ export default function TutorRegistrationForm({
         email: trimmedEmail,
         password,
         options: {
+          captchaToken: captcha.takeToken(),
           emailRedirectTo: buildPublicUrl('/auth/callback?next=/login'),
           data: {
             role: 'tutor',
@@ -225,7 +234,11 @@ export default function TutorRegistrationForm({
       })
 
       if (signUpError) {
-        setError(getFriendlyRegistrationError(signUpError.message))
+        setError(
+          isCaptchaError(signUpError.message)
+            ? t.errCaptchaFailed
+            : getFriendlyRegistrationError(signUpError.message)
+        )
         return
       }
 
@@ -304,6 +317,11 @@ export default function TutorRegistrationForm({
   async function handleResend() {
     if (!submittedEmail) return
 
+    if (captcha.isWaiting) {
+      setError(t.errCaptchaWait)
+      return
+    }
+
     setError('')
     setResendMessage('')
     setIsResending(true)
@@ -314,6 +332,7 @@ export default function TutorRegistrationForm({
         email: submittedEmail,
         options: {
           emailRedirectTo: buildPublicUrl('/auth/callback?next=/login'),
+          captchaToken: captcha.takeToken(),
         },
       })
 
@@ -321,7 +340,12 @@ export default function TutorRegistrationForm({
       setResendMessage('Confirmation email re-sent. Please check inbox and spam.')
     } catch (err) {
       console.error(err)
-      setError('Could not resend confirmation email right now. Please try again.')
+      const message = err instanceof Error ? err.message : ''
+      setError(
+        isCaptchaError(message)
+          ? t.errCaptchaFailed
+          : 'Could not resend confirmation email right now. Please try again.'
+      )
     } finally {
       setIsResending(false)
     }
@@ -832,6 +856,9 @@ export default function TutorRegistrationForm({
                 </div>
               )}
 
+              {/* Only on the last step, where the account is actually created. */}
+              {currentStep === 3 && <CaptchaWidget action="signup" {...captcha.widgetProps} />}
+
               {error && (
                 <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
                   {error}
@@ -873,6 +900,9 @@ export default function TutorRegistrationForm({
             <p className="text-sm text-gray-500 mt-3">
               {t.successHelp} {t.questions} {TUTOR_REVIEW_CONTACT_EMAIL}
             </p>
+            <div className="mt-4">
+              <CaptchaWidget action="resend_email" {...captcha.widgetProps} />
+            </div>
             <button
               type="button"
               onClick={handleResend}

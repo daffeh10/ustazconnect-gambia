@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import type { EmailOtpType } from '@supabase/supabase-js'
 import { normalizeAuthActionType } from '@/lib/auth'
+import { getSafeRelativePath } from '@/lib/safe-redirect'
 import { createClient } from '@/lib/supabase/server'
 
 function getSafeNextPath(value: string | null, fallback: string) {
-  if (!value) return fallback
-  if (!value.startsWith('/')) return fallback
-  if (value.startsWith('//')) return fallback
-  if (value.startsWith('/admin')) return fallback
-  return value
+  return getSafeRelativePath(value) ?? fallback
 }
 
 function buildRedirectUrl(request: NextRequest, pathname: string, errorCode?: string) {

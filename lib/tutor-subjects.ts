@@ -89,5 +89,11 @@ export function getSubjectSearchAliases(query: string) {
     return Array.from(ARABIC_LANGUAGE_ALIASES)
   }
 
+  // How Gambian families write it. "maths" is not a substring of "Mathematics",
+  // so without this a request for "Maths" matched no tutor at all.
+  if (normalizedQuery === 'maths' || normalizedQuery === 'mathematic') {
+    return ['math']
+  }
+
   return [normalizedQuery]
 }

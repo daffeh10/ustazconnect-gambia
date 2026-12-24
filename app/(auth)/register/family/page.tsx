@@ -5,6 +5,8 @@ import { FormEvent, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { buildPublicUrl, getFriendlyRegistrationError, passwordMeetsRequirements } from '@/lib/auth'
+import { CAPTCHA_FAILED_MESSAGE, CAPTCHA_WAIT_MESSAGE, isCaptchaError } from '@/lib/captcha'
+import CaptchaWidget, { useCaptcha } from '@/app/components/CaptchaWidget'
 
 export default function RegisterFamilyPage() {
   const supabase = createClient()
@@ -21,6 +23,7 @@ export default function RegisterFamilyPage() {
   const [isResending, setIsResending] = useState(false)
   const [resendMessage, setResendMessage] = useState('')
   const [error, setError] = useState('')
+  const captcha = useCaptcha()
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -49,6 +52,11 @@ export default function RegisterFamilyPage() {
       return
     }
 
+    if (captcha.isWaiting) {
+      setError(CAPTCHA_WAIT_MESSAGE)
+      return
+    }
+
     setError('')
     setResendMessage('')
     setIsLoading(true)
@@ -58,6 +66,7 @@ export default function RegisterFamilyPage() {
         email: trimmedEmail,
         password,
         options: {
+          captchaToken: captcha.takeToken(),
           emailRedirectTo: buildPublicUrl('/auth/callback?next=/login'),
           data: {
             role: 'family',
@@ -117,6 +126,11 @@ export default function RegisterFamilyPage() {
   async function handleResend() {
     if (!submittedEmail) return
 
+    if (captcha.isWaiting) {
+      setError(CAPTCHA_WAIT_MESSAGE)
+      return
+    }
+
     setError('')
     setResendMessage('')
     setIsResending(true)
@@ -127,6 +141,7 @@ export default function RegisterFamilyPage() {
         email: submittedEmail,
         options: {
           emailRedirectTo: buildPublicUrl('/auth/callback?next=/login'),
+          captchaToken: captcha.takeToken(),
         },
       })
 
@@ -134,7 +149,12 @@ export default function RegisterFamilyPage() {
       setResendMessage('Confirmation email re-sent. Please check inbox and spam.')
     } catch (err) {
       console.error(err)
-      setError('Could not resend confirmation email right now. Please try again.')
+      const message = err instanceof Error ? err.message : ''
+      setError(
+        isCaptchaError(message)
+          ? CAPTCHA_FAILED_MESSAGE
+          : 'Could not resend confirmation email right now. Please try again.'
+      )
     } finally {
       setIsResending(false)
     }
@@ -248,6 +268,8 @@ export default function RegisterFamilyPage() {
                 </span>
               </label>
 
+              <CaptchaWidget action="signup" {...captcha.widgetProps} />
+
               <button
                 type="submit"
                 disabled={isLoading || !hasAcceptedLegal}
@@ -266,6 +288,9 @@ export default function RegisterFamilyPage() {
             <p className="text-sm text-gray-500 mt-3">
               If you do not see it within a few minutes, check spam or use the resend button below.
             </p>
+            <div className="mt-4">
+              <CaptchaWidget action="resend_email" {...captcha.widgetProps} />
+            </div>
             <button
               type="button"
               onClick={handleResend}

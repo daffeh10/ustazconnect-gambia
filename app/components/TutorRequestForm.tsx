@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import CaptchaWidget, { useCaptcha } from '@/app/components/CaptchaWidget'
+import { CAPTCHA_WAIT_MESSAGE } from '@/lib/captcha'
 
 interface TutorRequestFormProps {
   defaultSubject?: string
@@ -34,12 +36,18 @@ export default function TutorRequestForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSent, setIsSent] = useState(false)
   const [error, setError] = useState('')
+  const captcha = useCaptcha()
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     if (phone.replace(/\D/g, '').length < 7) {
       setError('Please enter a phone number we can reach you on.')
+      return
+    }
+
+    if (captcha.isWaiting) {
+      setError(CAPTCHA_WAIT_MESSAGE)
       return
     }
 
@@ -50,7 +58,16 @@ export default function TutorRequestForm({
       const response = await fetch('/api/tutor-requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone, subject, location, details, website, source }),
+        body: JSON.stringify({
+          name,
+          phone,
+          subject,
+          location,
+          details,
+          website,
+          source,
+          captchaToken: captcha.takeToken() ?? '',
+        }),
       })
       const payload = (await response.json()) as TutorRequestResponse
 
@@ -188,6 +205,10 @@ export default function TutorRequestForm({
         />
       </div>
 
+      <div className="mt-4">
+        <CaptchaWidget action="tutor_request" {...captcha.widgetProps} />
+      </div>
+
       {error && (
         <div
           role="alert"
@@ -205,7 +226,9 @@ export default function TutorRequestForm({
         {isSubmitting ? 'Sending...' : 'Find Me a Tutor'}
       </button>
       <p className="mt-3 text-xs text-gray-500">
-        We use your number only to contact you about this request.
+        We use your number only to contact you about this request. To find you a tutor
+        faster, we may show the subject and your area to tutors on TutorConnect. Never your
+        name or number.
       </p>
     </form>
   )

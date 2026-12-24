@@ -6,13 +6,18 @@ import type { NextConfig } from "next";
 // as static HTML with nothing clickable. Neither is ever emitted in production.
 const isDevelopment = process.env.NODE_ENV !== "production";
 
+// Cloudflare Turnstile (the bot check on sign-up, sign-in and the request form)
+// loads a script from this host and draws its check inside a frame from it.
+const turnstileOrigin = "https://challenges.cloudflare.com";
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
   "form-action 'self'",
   "object-src 'none'",
-  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' ${turnstileOrigin}${isDevelopment ? " 'unsafe-eval'" : ""}`,
+  `frame-src ${turnstileOrigin}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.supabase.co",
   "font-src 'self' data:",

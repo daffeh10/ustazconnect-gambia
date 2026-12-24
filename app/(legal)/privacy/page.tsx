@@ -16,7 +16,7 @@ export default function PrivacyPage() {
       </Link>
 
       <h1 className="text-3xl font-bold text-gray-900 mt-6 mb-1">Privacy Policy</h1>
-      <p className="text-sm text-gray-400 mb-8">Last updated: May 2026</p>
+      <p className="text-sm text-gray-400 mb-8">Last updated: December 2026</p>
 
       <div className="text-base text-gray-700 leading-relaxed">
         <h2 className="text-xl font-semibold text-gray-900 mt-8 mb-3">What Data We Collect</h2>
@@ -31,6 +31,15 @@ export default function PrivacyPage() {
           We use your data to match families with tutors, manage accounts, process booking-related
           actions, and send useful service updates. In some cases, we may use WhatsApp or similar
           contact details to send booking and support notifications.
+        </p>
+
+        <h2 className="text-xl font-semibold text-gray-900 mt-8 mb-3">Tutor Requests</h2>
+        <p>
+          When you ask us to find you a tutor, our team sees your name, number and notes so we can
+          call you. Once our team has checked your request, we may also show the subject and your
+          area on our public list of families looking for a tutor, so tutors can offer to help. We
+          never show your name, phone number or your own notes there, and the request comes off the
+          list once you have a tutor.
         </p>
 
         <h2 className="text-xl font-semibold text-gray-900 mt-8 mb-3">Your Privacy Rights</h2>

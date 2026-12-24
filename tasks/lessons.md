@@ -45,3 +45,24 @@ Format: `- YYYY-MM-DD — <the rule>. (why: <what went wrong>)`
   login all shipped with the homepage title for months.)
 - 2026-12-21 — Never disallow `/api/` in robots.ts: Google's renderer obeys
   robots.txt for the data a page fetches, so it would see empty pages.
+- 2026-12-23 — `revoke all on <view> from public` does NOT touch Supabase's
+  `anon`/`authenticated` roles: Supabase grants them ALL on every new table and
+  view, and a simple view passes writes through to its table as the view owner,
+  skipping RLS. Every public view must `revoke all ... from public, anon,
+  authenticated` and then grant SELECT only. (why: public_tutors accepted anon
+  UPDATE/DELETE for months; fixed by lock_public_views_dec2026_manual.sql.)
+- 2026-12-23 — Never validate a redirect path with `startsWith('/') && !startsWith('//')`:
+  browsers read `/\evil.com` as `//evil.com` and strip tabs. Use
+  `getSafeRelativePath` in lib/safe-redirect.ts for every returnTo/next value.
+- 2026-12-23 — A rule enforced only in a client component (e.g. "only families with
+  a completed lesson can review") is not enforced. Writes that carry trust go
+  through an API route, and the table gets restrictive no-write policies.
+- 2026-12-24 — Supabase CAPTCHA protection, once on, rejects every sign-up,
+  password sign-in, resend and reset request that has no token, including the
+  admin login. Deploy the site key (NEXT_PUBLIC_TURNSTILE_SITE_KEY) first, then
+  switch it on in Supabase. Any new form that calls supabase.auth sign-in/up must
+  use `useCaptcha` + `CaptchaWidget` and pass `captchaToken`.
+- 2026-12-24 — `next start` renames its process to `next-server`, so
+  `pkill -f "next start"` misses it and a "restarted" server is really the old one.
+  Stop a local server by port: `lsof -ti :3100 | xargs kill`. (why: a probe hit the
+  old server and saved a test row in production tutor_requests.)

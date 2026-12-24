@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { FormEvent, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { CAPTCHA_FAILED_MESSAGE, CAPTCHA_WAIT_MESSAGE, isCaptchaError } from '@/lib/captcha'
+import CaptchaWidget, { useCaptcha } from '@/app/components/CaptchaWidget'
 
 function getSafeAdminDestination(nextPath: string | null) {
   if (!nextPath) return '/admin'
@@ -21,6 +23,7 @@ export default function AdminLoginClient() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const captcha = useCaptcha()
 
   const nextPath = getSafeAdminDestination(searchParams.get('next'))
 
@@ -33,6 +36,11 @@ export default function AdminLoginClient() {
       return
     }
 
+    if (captcha.isWaiting) {
+      setError(CAPTCHA_WAIT_MESSAGE)
+      return
+    }
+
     setError('')
     setIsLoading(true)
 
@@ -40,6 +48,7 @@ export default function AdminLoginClient() {
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email: trimmedEmail,
         password,
+        options: { captchaToken: captcha.takeToken() },
       })
 
       if (signInError) throw signInError
@@ -62,7 +71,10 @@ export default function AdminLoginClient() {
       router.refresh()
     } catch (err) {
       console.error(err)
-      setError(err instanceof Error ? err.message : 'Could not sign in to admin.')
+      const message = err instanceof Error ? err.message : ''
+      setError(
+        isCaptchaError(message) ? CAPTCHA_FAILED_MESSAGE : message || 'Could not sign in to admin.'
+      )
     } finally {
       setIsLoading(false)
     }
@@ -117,6 +129,8 @@ export default function AdminLoginClient() {
                 required
               />
             </div>
+
+            <CaptchaWidget action="admin_login" theme="dark" {...captcha.widgetProps} />
 
             {error && (
               <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">

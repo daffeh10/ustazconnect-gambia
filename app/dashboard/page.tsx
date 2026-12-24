@@ -1004,6 +1004,18 @@ export default function DashboardPage() {
               We aim to respond within 5 working days. Questions: {TUTOR_REVIEW_CONTACT_EMAIL}
             </div>
           )}
+          {isApproved && (
+            <Link
+              href="/requests"
+              className="mt-4 flex min-h-12 flex-col gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 hover:bg-emerald-100 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <span>
+                <span className="font-semibold">Families looking for a tutor.</span> See open
+                requests and offer to teach the ones near you.
+              </span>
+              <span className="font-semibold text-emerald-700">See requests</span>
+            </Link>
+          )}
           {profileId && (
             <ProfileCompletenessCard
               tutorId={profileId}

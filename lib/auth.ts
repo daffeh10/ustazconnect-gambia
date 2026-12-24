@@ -1,4 +1,5 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js'
+import { CAPTCHA_FAILED_MESSAGE, isCaptchaError } from '@/lib/captcha'
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0'])
 function trimTrailingSlash(value: string) {
@@ -51,6 +52,8 @@ export function passwordMeetsRequirements(password: string) {
 }
 
 export function getFriendlyPasswordResetError(message: string) {
+  if (isCaptchaError(message)) return CAPTCHA_FAILED_MESSAGE
+
   const lower = message.toLowerCase()
 
   if (
@@ -85,6 +88,8 @@ export function getFriendlyPasswordResetError(message: string) {
 }
 
 export function getFriendlyRegistrationError(message: string) {
+  if (isCaptchaError(message)) return CAPTCHA_FAILED_MESSAGE
+
   const lower = message.toLowerCase()
 
   if (lower.includes('already registered') || lower.includes('already been registered')) {
@@ -125,6 +130,8 @@ export function isEmailConfirmationPendingError(message: string) {
 }
 
 export function getFriendlyLoginError(message: string) {
+  if (isCaptchaError(message)) return CAPTCHA_FAILED_MESSAGE
+
   if (isEmailConfirmationPendingError(message)) {
     return 'Your email is not confirmed yet. Check your inbox or resend the confirmation email below.'
   }

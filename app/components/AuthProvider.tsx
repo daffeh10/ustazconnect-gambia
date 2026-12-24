@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { AuthContext, type AuthProfile, type AuthRole } from '@/hooks/useAuth'
 import { createClient } from '@/lib/supabase/client'
 import AuthModal from './AuthModal'
+import { getSafeRelativePath } from '@/lib/safe-redirect'
 
 interface AuthProviderProps {
   children: ReactNode
@@ -23,11 +24,7 @@ function isNoRowError(error: SupabaseLikeError | null) {
 }
 
 function getSafeReturnTo(returnTo?: string | null) {
-  if (!returnTo) return null
-  if (!returnTo.startsWith('/')) return null
-  if (returnTo.startsWith('//')) return null
-  if (returnTo.startsWith('/admin')) return null
-  return returnTo
+  return getSafeRelativePath(returnTo)
 }
 
 function readStoredReturnTo() {

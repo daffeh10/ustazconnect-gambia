@@ -19,7 +19,6 @@ export default function LeaveReviewForm({ tutorId, tutorName, onSubmitted }: Lea
   const [canReviewTutor, setCanReviewTutor] = useState(false)
   const [isEligibilityLoading, setIsEligibilityLoading] = useState(true)
   const [familyId, setFamilyId] = useState('')
-  const [familyName, setFamilyName] = useState('')
   const [rating, setRating] = useState(0)
   const [comment, setComment] = useState('')
   const [wouldRecommend, setWouldRecommend] = useState(true)
@@ -40,7 +39,6 @@ export default function LeaveReviewForm({ tutorId, tutorName, onSubmitted }: Lea
           setIsFamilyUser(false)
           setCanReviewTutor(false)
           setFamilyId('')
-          setFamilyName('')
           setIsEligibilityLoading(false)
           return
         }
@@ -63,18 +61,12 @@ export default function LeaveReviewForm({ tutorId, tutorName, onSubmitted }: Lea
           setIsFamilyUser(false)
           setCanReviewTutor(false)
           setFamilyId('')
-          setFamilyName('')
           setIsEligibilityLoading(false)
           return
         }
 
-        const metadataName =
-          typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim() : ''
-        const fallbackName = user.email?.split('@')[0] || 'Family'
-
         setIsFamilyUser(true)
         setFamilyId(user.id)
-        setFamilyName(metadataName || fallbackName)
 
         const { count, error: lessonsError } = await supabase
           .from('lessons')
@@ -93,7 +85,6 @@ export default function LeaveReviewForm({ tutorId, tutorName, onSubmitted }: Lea
           setIsFamilyUser(false)
           setCanReviewTutor(false)
           setFamilyId('')
-          setFamilyName('')
         }
       } finally {
         if (isMounted) {
@@ -127,18 +118,16 @@ export default function LeaveReviewForm({ tutorId, tutorName, onSubmitted }: Lea
     setIsSubmitting(true)
 
     try {
-      const { error: insertError } = await supabase.from('reviews').insert([
-        {
-          tutor_id: tutorId,
-          family_id: familyId,
-          family_name: familyName || 'Family',
-          rating,
-          comment: comment.trim() || null,
-          would_recommend: wouldRecommend,
-        },
-      ])
-
-      if (insertError) throw insertError
+      // The server checks eligibility and sets the public name; see /api/reviews.
+      const response = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tutorId, rating, comment: comment.trim(), wouldRecommend }),
+      })
+      const payload = (await response.json()) as { ok?: boolean; error?: string }
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || 'Could not submit your review. Please try again.')
+      }
 
       setRating(0)
       setComment('')
@@ -147,7 +136,7 @@ export default function LeaveReviewForm({ tutorId, tutorName, onSubmitted }: Lea
       onSubmitted()
     } catch (err) {
       console.error(err)
-      setError('Could not submit your review. Please try again.')
+      setError(err instanceof Error ? err.message : 'Could not submit your review. Please try again.')
     } finally {
       setIsSubmitting(false)
     }

@@ -110,6 +110,12 @@ export default function TeachWithUsPage() {
                 التسجيل بالعربية
               </Link>
             </div>
+            <Link
+              href="/requests"
+              className="mt-5 inline-flex min-h-12 items-center font-semibold text-emerald-700 hover:text-emerald-800"
+            >
+              See families looking for a tutor right now
+            </Link>
           </div>
         </section>
 

@@ -11,13 +11,12 @@ import {
   isEmailConfirmationPendingError,
   normalizeAuthActionType,
 } from '@/lib/auth'
+import { getSafeRelativePath } from '@/lib/safe-redirect'
+import { CAPTCHA_FAILED_MESSAGE, CAPTCHA_WAIT_MESSAGE, isCaptchaError } from '@/lib/captcha'
+import CaptchaWidget, { useCaptcha } from '@/app/components/CaptchaWidget'
 
 function getSafeReturnTo(returnTo: string | null) {
-  if (!returnTo) return null
-  if (!returnTo.startsWith('/')) return null
-  if (returnTo.startsWith('//')) return null
-  if (returnTo.startsWith('/admin')) return null
-  return returnTo
+  return getSafeRelativePath(returnTo)
 }
 
 export default function LoginPage() {
@@ -33,6 +32,8 @@ export default function LoginPage() {
   const [successMessage, setSuccessMessage] = useState('')
   const [error, setError] = useState('')
   const [returnTo, setReturnTo] = useState<string | null>(null)
+  // One check serves both buttons. Each press uses up the token and starts a new one.
+  const captcha = useCaptcha()
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -160,6 +161,11 @@ export default function LoginPage() {
       return
     }
 
+    if (captcha.isWaiting) {
+      setError(CAPTCHA_WAIT_MESSAGE)
+      return
+    }
+
     setError('')
     setResendMessage('')
     setIsResending(true)
@@ -170,6 +176,7 @@ export default function LoginPage() {
         email: trimmedEmail,
         options: {
           emailRedirectTo: buildPublicUrl('/auth/callback?next=/login'),
+          captchaToken: captcha.takeToken(),
         },
       })
 
@@ -177,7 +184,12 @@ export default function LoginPage() {
       setResendMessage('Confirmation email re-sent. Please check inbox and spam.')
     } catch (err) {
       console.error(err)
-      setError('Could not resend confirmation email right now. Please try again.')
+      const message = err instanceof Error ? err.message : ''
+      setError(
+        isCaptchaError(message)
+          ? CAPTCHA_FAILED_MESSAGE
+          : 'Could not resend confirmation email right now. Please try again.'
+      )
     } finally {
       setIsResending(false)
     }
@@ -192,6 +204,11 @@ export default function LoginPage() {
       return
     }
 
+    if (captcha.isWaiting) {
+      setError(CAPTCHA_WAIT_MESSAGE)
+      return
+    }
+
     setError('')
     setResendMessage('')
     setSuccessMessage('')
@@ -202,6 +219,7 @@ export default function LoginPage() {
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email: trimmedEmail,
         password,
+        options: { captchaToken: captcha.takeToken() },
       })
 
       if (signInError) throw signInError
@@ -273,6 +291,8 @@ export default function LoginPage() {
               required
             />
           </div>
+
+          <CaptchaWidget action="login" {...captcha.widgetProps} />
 
           {successMessage && (
             <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-lg">

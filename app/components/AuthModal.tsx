@@ -5,6 +5,9 @@ import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { useState } from 'react'
 import { buildPublicUrl, getFriendlyLoginError, getFriendlyRegistrationError, passwordMeetsRequirements } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/client'
+import { getSafeRelativePath } from '@/lib/safe-redirect'
+import { CAPTCHA_WAIT_MESSAGE } from '@/lib/captcha'
+import CaptchaWidget, { useCaptcha } from '@/app/components/CaptchaWidget'
 
 type EmailMode = 'signIn' | 'signUp'
 
@@ -80,13 +83,14 @@ async function ensureFamilyProfileForActionAuth(supabase: SupabaseClient, user: 
 }
 
 function getModalRedirectPath(returnTo?: string) {
-  if (returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
-    return `/login?returnTo=${encodeURIComponent(returnTo)}`
+  const safeReturnTo = getSafeRelativePath(returnTo)
+  if (safeReturnTo) {
+    return `/login?returnTo=${encodeURIComponent(safeReturnTo)}`
   }
 
   if (typeof window !== 'undefined') {
-    const currentPath = `${window.location.pathname}${window.location.search}`
-    if (currentPath.startsWith('/') && !currentPath.startsWith('//')) {
+    const currentPath = getSafeRelativePath(`${window.location.pathname}${window.location.search}`)
+    if (currentPath) {
       return `/login?returnTo=${encodeURIComponent(currentPath)}`
     }
   }
@@ -109,6 +113,7 @@ export default function AuthModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+  const captcha = useCaptcha()
 
   async function completeAuthFlow(user: User) {
     await ensureFamilyProfileForActionAuth(supabase, user)
@@ -134,15 +139,22 @@ export default function AuthModal({
       return
     }
 
+    if (captcha.isWaiting) {
+      setErrorMessage(CAPTCHA_WAIT_MESSAGE)
+      return
+    }
+
     setErrorMessage('')
     setSuccessMessage('')
     setIsSubmitting(true)
+    const captchaToken = captcha.takeToken()
 
     try {
       if (emailMode === 'signIn') {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: trimmedEmail,
           password,
+          options: { captchaToken },
         })
 
         if (error) throw error
@@ -154,6 +166,7 @@ export default function AuthModal({
         email: trimmedEmail,
         password,
         options: {
+          captchaToken,
           emailRedirectTo: buildPublicUrl(`/auth/callback?next=${encodeURIComponent(getModalRedirectPath(returnTo))}`),
           data: {
             role: 'family',
@@ -284,6 +297,8 @@ export default function AuthModal({
                 </span>
               </label>
             )}
+
+            <CaptchaWidget action={emailMode === 'signIn' ? 'login' : 'signup'} {...captcha.widgetProps} />
 
             <button
               type="submit"

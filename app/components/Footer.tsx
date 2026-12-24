@@ -39,6 +39,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/requests" className="transition hover:text-white">
+                  Families Looking for a Tutor
+                </Link>
+              </li>
+              <li>
                 <Link href="/login" className="transition hover:text-white">
                   Sign In
                 </Link>
